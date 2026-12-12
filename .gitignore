@@ -1,0 +1,12 @@
+core/target/
+ui/node_modules/
+ui/dist/
+.venv/
+.data/
+data/
+*.duckdb
+sdks/typescript/node_modules/
+sdks/typescript/dist/
+__pycache__/
+*.egg-info/
+*.tsbuildinfo

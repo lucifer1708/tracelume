@@ -1,0 +1,5 @@
+core/target
+ui/node_modules
+ui/dist
+.venv
+.data

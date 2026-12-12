@@ -1,0 +1,61 @@
+# Self-hosted Tracelume: one server (UI + API + OTLP) and ClickHouse.
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#   UI:          http://localhost:5080
+#   OTLP gRPC:   localhost:4317     OTLP HTTP: http://localhost:5080/v1/{logs,metrics,traces}
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.11
+    environment:
+      CLICKHOUSE_DB: tracelume
+      CLICKHOUSE_USER: tracelume
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-change-me}
+      # Lets Tracelume create a restricted SQL user per organization.
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 10s
+      retries: 10
+    restart: unless-stopped
+
+  tracelume:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    environment:
+      TRACELUME_CLICKHOUSE_URL: http://clickhouse:8123
+      TRACELUME_CLICKHOUSE_USER: tracelume
+      TRACELUME_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-change-me}
+      TRACELUME_CLICKHOUSE_DB: tracelume
+      # First admin; without these, Tracelume logs a one-time setup code for the UI.
+      TRACELUME_ADMIN_EMAIL: ${TRACELUME_ADMIN_EMAIL:-}
+      TRACELUME_ADMIN_PASSWORD: ${TRACELUME_ADMIN_PASSWORD:-}
+      # Public URL (links in alerts, single-sign-on redirect, Secure cookies over https).
+      TRACELUME_PUBLIC_URL: ${TRACELUME_PUBLIC_URL:-}
+      # Older single ingest token for the default org; prefer per-org tokens
+      # from Settings -> API tokens.
+      TRACELUME_INGEST_TOKEN: ${TRACELUME_INGEST_TOKEN:-}
+      # Single sign-on (OpenID Connect); see the README.
+      TRACELUME_OIDC_ISSUER: ${TRACELUME_OIDC_ISSUER:-}
+      TRACELUME_OIDC_CLIENT_ID: ${TRACELUME_OIDC_CLIENT_ID:-}
+      TRACELUME_OIDC_CLIENT_SECRET: ${TRACELUME_OIDC_CLIENT_SECRET:-}
+      TRACELUME_DEFAULT_RETENTION_DAYS: "30"
+      # Enables the AI agent (triage, incidents, Ask AI). Leave empty to turn it off.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      TRACELUME_AGENT_DAILY_BUDGET_USD: ${TRACELUME_AGENT_DAILY_BUDGET_USD:-25}
+      RUST_LOG: info,tower_http=warn
+    ports:
+      - "5080:5080"   # UI + REST API + OTLP/HTTP
+      - "4317:4317"   # OTLP/gRPC
+    volumes:
+      - tracelume-data:/data   # disk spool for batches ClickHouse couldn't take
+    restart: unless-stopped
+
+volumes:
+  clickhouse-data:
+  tracelume-data:

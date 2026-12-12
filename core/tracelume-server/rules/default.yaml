@@ -1,0 +1,287 @@
+# Built-in Tracelume detection rules.
+#
+# They expect security events in the OpenTelemetry / ECS style:
+#   event.name=auth.login  event.outcome=success|failure  user.id  source.ip
+# and HTTP logs with http.response.status_code, url.query / url.path and
+# client.address (or source.ip).
+#
+# Override a rule by putting one with the same id in a file in TRACELUME_RULES_DIR
+# (set `enabled: false` to turn it off).
+
+rules:
+  - id: auth.bruteforce
+    name: Login brute force
+    description: Many failed logins for one account from one address in a short time.
+    severity: high
+    category: credential-access
+    mitre: [T1110.001]
+    match:
+      event.name: auth.login
+      event.outcome: failure
+    group_by: [source.ip, user.id]
+    threshold: 20
+    window: 5m
+    title: "Brute force against {user.id} from {source.ip}"
+
+  - id: auth.bruteforce_success
+    name: Successful login after brute force
+    description: >
+      An account logged in successfully right after a run of failed attempts from
+      the same address. The password may have been guessed.
+    severity: critical
+    category: credential-access
+    mitre: [T1110.001, T1078]
+    type: sequence
+    match:
+      event.name: auth.login
+      event.outcome: failure
+    then:
+      event.name: auth.login
+      event.outcome: success
+    group_by: [source.ip, user.id]
+    threshold: 10
+    window: 15m
+    title: "{user.id} logged in from {source.ip} after {count} attempts"
+
+  - id: auth.password_spray
+    name: Password spraying
+    description: One address failed to log in to many different accounts.
+    severity: high
+    category: credential-access
+    mitre: [T1110.003]
+    match:
+      event.name: auth.login
+      event.outcome: failure
+    group_by: [source.ip]
+    distinct: user.id
+    threshold: 10
+    window: 5m
+    title: "Password spray from {source.ip}"
+
+  - id: auth.distributed_bruteforce
+    name: Distributed brute force
+    description: One account failed to log in from many different addresses.
+    severity: high
+    category: credential-access
+    mitre: [T1110]
+    match:
+      event.name: auth.login
+      event.outcome: failure
+    group_by: [user.id]
+    distinct: source.ip
+    threshold: 25
+    window: 10m
+    title: "{user.id} targeted from many addresses"
+
+  - id: auth.multi_country
+    name: Logins from several countries
+    description: >
+      One account logged in successfully from three or more countries within an
+      hour. Needs a source.geo.country_iso_code attribute (for example from a
+      GeoIP processor in the OpenTelemetry Collector).
+    severity: medium
+    category: initial-access
+    mitre: [T1078]
+    match:
+      event.name: auth.login
+      event.outcome: success
+      source.geo.country_iso_code: {exists: true}
+    group_by: [user.id]
+    distinct: source.geo.country_iso_code
+    threshold: 3
+    window: 1h
+    title: "{user.id} logged in from several countries"
+
+  - id: web.sqli
+    name: SQL injection attempt
+    description: A request carried a typical SQL injection payload.
+    severity: high
+    category: initial-access
+    mitre: [T1190]
+    match_any:
+      - url.query|url.full|url.original|http.target: {regex: "(?i)(\\bunion\\b.{0,40}\\bselect\\b|'\\s*or\\s*'?\\d*'?\\s*=|;\\s*(drop|delete|insert|update)\\s|\\bsleep\\s*\\(|\\bwaitfor\\s+delay\\b|information_schema|--\\s*$)"}
+      - body: {regex: "(?i)(\\bunion\\b.{0,40}\\bselect\\b|'\\s*or\\s*'1'\\s*=\\s*'1|;\\s*drop\\s+table\\b|information_schema)"}
+    group_by: [client.address|source.ip]
+    window: 10m
+    title: "SQL injection attempts from {client.address|source.ip}"
+
+  - id: web.path_traversal
+    name: Path traversal attempt
+    description: A request tried to escape the web root (../ sequences or /etc/passwd).
+    severity: medium
+    category: initial-access
+    mitre: [T1190]
+    match_any:
+      - url.query|url.path|url.full|url.original|http.target: {regex: "(?i)(\\.\\./|\\.\\.%2f|%2e%2e(/|%2f)|/etc/passwd|\\bwin\\.ini\\b)"}
+    group_by: [client.address|source.ip]
+    window: 10m
+    title: "Path traversal attempts from {client.address|source.ip}"
+
+  - id: web.xss
+    name: Cross-site scripting attempt
+    description: A request carried a script injection payload.
+    severity: medium
+    category: initial-access
+    mitre: [T1190]
+    match_any:
+      - url.query|url.full|url.original|http.target: {regex: "(?i)(<\\s*script|%3cscript|javascript:|\\bon(error|load)\\s*=)"}
+    group_by: [client.address|source.ip]
+    window: 10m
+    title: "XSS attempts from {client.address|source.ip}"
+
+  - id: web.scanner
+    name: Web scanning
+    description: One address got many 404 responses, typical of directory brute forcing and vulnerability scanners.
+    severity: low
+    category: reconnaissance
+    mitre: [T1595.003]
+    match:
+      http.response.status_code: 404
+    group_by: [client.address|source.ip]
+    threshold: 50
+    window: 1m
+    title: "Scanning from {client.address|source.ip} ({count} not-found responses)"
+
+  - id: web.auth_errors
+    name: Many rejected requests
+    description: One address got many 401/403 responses.
+    severity: medium
+    category: credential-access
+    mitre: [T1110]
+    match:
+      http.response.status_code: [401, 403]
+    group_by: [client.address|source.ip]
+    threshold: 30
+    window: 5m
+    title: "Many rejected requests from {client.address|source.ip}"
+
+  # Events from the Tracelume SDKs' security helpers (auth.mfa, auth.permission_change,
+  # auth.api_key, authz.access_denied).
+  - id: auth.mfa_bruteforce
+    name: Repeated MFA failures
+    description: >
+      Many failed second-factor checks for one account. Someone with the password
+      may be guessing codes or pushing approval prompts until the user accepts.
+    severity: high
+    category: credential-access
+    mitre: [T1621, T1110]
+    match:
+      event.name: auth.mfa
+      event.outcome: failure
+    group_by: [user.id]
+    threshold: 5
+    window: 10m
+    title: "{count} failed MFA attempts for {user.id}"
+
+  - id: auth.admin_grant
+    name: Administrative permission granted
+    description: >
+      A user was given an admin, owner or root permission. Check that the change
+      was expected; attackers add privileges to keep access.
+    severity: medium
+    category: persistence
+    mitre: [T1098]
+    match:
+      event.name: auth.permission_change
+      event.action: grant
+      auth.permission: {regex: "(?i)admin|owner|root|superuser|super_user"}
+    group_by: [user.target.id]
+    threshold: 1
+    window: 1h
+    title: "{user.target.id} was granted an admin permission"
+
+  - id: authz.access_denied_burst
+    name: Many access-denied responses for one user
+    description: >
+      One user was refused access many times in a few minutes, which suggests
+      probing for resources or objects they should not reach (IDOR, broken
+      access control).
+    severity: medium
+    category: discovery
+    mitre: [T1083]
+    match:
+      event.name: authz.access_denied
+    group_by: [user.id]
+    threshold: 20
+    window: 5m
+    title: "{user.id} was denied access {count} times"
+
+  - id: auth.api_key_failures
+    name: Invalid API key attempts
+    description: Many requests with invalid or revoked API keys from one address.
+    severity: high
+    category: credential-access
+    mitre: [T1110]
+    match:
+      event.name: auth.api_key
+      event.outcome: failure
+    group_by: [source.ip]
+    threshold: 20
+    window: 5m
+    title: "{count} invalid API key attempts from {source.ip}"
+
+# ---------------------------------------------------------------- hunts
+# Scheduled searches over longer windows than streaming rules hold.
+# Override one by reusing its id in a file in TRACELUME_RULES_DIR.
+hunts:
+  - id: hunt.spray_then_success
+    name: Successful login from a password sprayer
+    description: >
+      An IP that failed to log in to five or more different accounts in the
+      last 24 hours, mostly failing, then logged in successfully. Slow sprays
+      stay under the streaming spray rule's 5-minute window; this catches them
+      when one works. Busy shared addresses (offices, NAT) with the odd typo
+      are excluded because most of their logins succeed.
+    severity: high
+    category: credential-access
+    mitre: [T1110.003, T1078]
+    every: 15m
+    title: "{user.id} logged in from sprayer {source.ip}"
+    sql: |
+      WITH sprayers AS (
+        SELECT attributes['source.ip'] AS ip FROM logs
+        WHERE org = {org:String}
+          AND timestamp >= fromUnixTimestamp64Milli({end:Int64}) - INTERVAL 24 HOUR
+          AND attributes['event.name'] = 'auth.login'
+        GROUP BY ip
+        HAVING uniqIf(attributes['user.id'], attributes['event.outcome'] = 'failure') >= 5
+          AND countIf(attributes['event.outcome'] = 'failure') >= 2 * countIf(attributes['event.outcome'] = 'success'))
+      SELECT attributes['source.ip'] AS `source.ip`, attributes['user.id'] AS `user.id`,
+        count() AS count, min(timestamp) AS first_seen, max(timestamp) AS last_seen
+      FROM logs
+      WHERE org = {org:String}
+        AND timestamp >= fromUnixTimestamp64Milli({start:Int64}) AND timestamp < fromUnixTimestamp64Milli({end:Int64})
+        AND attributes['event.name'] = 'auth.login' AND attributes['event.outcome'] = 'success'
+        AND attributes['source.ip'] IN sprayers
+      GROUP BY `source.ip`, `user.id`
+      LIMIT 200
+
+  - id: hunt.slow_scanner
+    name: Slow scanning
+    description: >
+      An address that got 100 or more "not found" responses within an hour.
+      The streaming scanner rule looks at one minute at a time; this finds
+      scanners that pace themselves.
+    severity: low
+    category: discovery
+    mitre: [T1595.003]
+    every: 1h
+    query: "http.response.status_code:404"
+    group_by: [client.address]
+    threshold: 100
+    title: "Slow scan from {client.address} ({count} not-found responses in an hour)"
+
+  # Off by default: it calls Claude (and costs money) on every run.
+  - id: hunt.ai_auth_review
+    name: AI review of authentication activity
+    enabled: false
+    description: Claude reviews recent authentication and web logs for suspicious activity the rules may miss.
+    severity: high
+    category: credential-access
+    every: 6h
+    ai: |
+      Review authentication (event.name:auth.login) and web request logs in the time range. Look for
+      activity the detection rules might miss: logins at unusual times or from addresses a user has
+      never used before, one address touching many accounts slowly, successful logins following
+      failures spread over hours, accounts used from several networks at once, and web requests that
+      look like probing (odd paths, payloads in query strings) that did not trip the rules.

@@ -1,0 +1,48 @@
+<!--
+  Cold storage for Tracelume: recent telemetry stays on local disk, older data
+  moves to S3 (or MinIO, GCS, R2 with an S3 endpoint).
+
+  1. Put this file in ClickHouse's config.d/ (e.g. /etc/clickhouse-server/config.d/)
+     and fill in the endpoint and credentials, then restart ClickHouse.
+  2. Start Tracelume with TRACELUME_COLD_STORAGE_POLICY=tiered and TRACELUME_COLD_AFTER=7d.
+
+  Tracelume switches logs, metrics and spans to this policy and adds a TTL that
+  moves parts older than TRACELUME_COLD_AFTER to the "cold" volume. Retention
+  (deletion) still follows each stream's setting. Queries read both tiers
+  transparently; cold reads are slower, which the cache below softens.
+-->
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <s3_cold>
+        <type>s3</type>
+        <endpoint>https://my-bucket.s3.eu-west-1.amazonaws.com/tracelume/</endpoint>
+        <!-- Or use IAM: <use_environment_credentials>true</use_environment_credentials> -->
+        <access_key_id from_env="TRACELUME_S3_ACCESS_KEY_ID"/>
+        <secret_access_key from_env="TRACELUME_S3_SECRET_ACCESS_KEY"/>
+        <metadata_path>/var/lib/clickhouse/disks/s3_cold/</metadata_path>
+      </s3_cold>
+      <s3_cold_cache>
+        <type>cache</type>
+        <disk>s3_cold</disk>
+        <path>/var/lib/clickhouse/disks/s3_cold_cache/</path>
+        <max_size>10Gi</max_size>
+      </s3_cold_cache>
+    </disks>
+    <policies>
+      <tiered>
+        <volumes>
+          <!-- Keep the tables' current volume, named "default", as the first (hot) one. -->
+          <default>
+            <disk>default</disk>
+          </default>
+          <cold>
+            <disk>s3_cold_cache</disk>
+          </cold>
+        </volumes>
+        <!-- Also move parts early if the local disk is nearly full. -->
+        <move_factor>0.1</move_factor>
+      </tiered>
+    </policies>
+  </storage_configuration>
+</clickhouse>

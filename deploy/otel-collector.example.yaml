@@ -1,0 +1,13 @@
+# Point any existing OpenTelemetry Collector at Tracelume.
+exporters:
+  otlp/tracelume:
+    endpoint: tracelume-host:4317
+    tls: { insecure: true }
+    headers:
+      authorization: "Bearer ${env:TRACELUME_INGEST_TOKEN}"
+      x-tracelume-stream: default
+service:
+  pipelines:
+    logs:    { receivers: [otlp], exporters: [otlp/tracelume] }
+    metrics: { receivers: [otlp], exporters: [otlp/tracelume] }
+    traces:  { receivers: [otlp], exporters: [otlp/tracelume] }
