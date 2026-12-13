@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "tsc -p .",
-    "test": "tsc -p . && node --test test/"
+    "test": "tsc -p . && node --test test/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
