@@ -15,6 +15,16 @@ pub struct Server {
     pub url: String,
     #[serde(default)]
     pub last_opened: Option<i64>,
+    /// Desktop notifications for this server (the token is in the keychain).
+    #[serde(default)]
+    pub alerts: bool,
+    /// Lowest finding severity that raises a notification.
+    #[serde(default = "high")]
+    pub alert_level: String,
+}
+
+fn high() -> String {
+    "high".into()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -70,7 +80,14 @@ impl Store {
             "" => Url::parse(&url)?.host_str().unwrap_or("Tracelume").to_string(),
             n => n.chars().take(80).collect(),
         };
-        let s = Server { id: uuid::Uuid::new_v4().to_string(), name, url, last_opened: None };
+        let s = Server {
+            id: uuid::Uuid::new_v4().to_string(),
+            name,
+            url,
+            last_opened: None,
+            alerts: false,
+            alert_level: high(),
+        };
         self.servers.push(s.clone());
         Ok(s)
     }
@@ -80,6 +97,10 @@ impl Store {
         if self.last.as_deref() == Some(id) {
             self.last = None;
         }
+    }
+
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut Server> {
+        self.servers.iter_mut().find(|s| s.id == id)
     }
 
     pub fn touch(&mut self, id: &str, now: i64) {

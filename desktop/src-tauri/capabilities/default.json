@@ -10,6 +10,10 @@
     "allow-remove-server",
     "allow-set-reopen-last",
     "allow-check-server",
-    "allow-open-server"
+    "allow-open-server",
+    "allow-enable-alerts",
+    "allow-disable-alerts",
+    "allow-set-alert-level",
+    "allow-alert-status"
   ]
 }

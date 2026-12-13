@@ -10,6 +10,10 @@ fn main() {
             "set_reopen_last",
             "check_server",
             "open_server",
+            "enable_alerts",
+            "disable_alerts",
+            "set_alert_level",
+            "alert_status",
         ]),
     ))
     .expect("failed to run tauri-build");

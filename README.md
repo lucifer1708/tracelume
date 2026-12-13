@@ -441,6 +441,18 @@ server side, and the app does not bundle a server or ClickHouse.
   Findings, Incidents, Actions, Logs, Traces, Ask (⌘1–⌘6), Back, Forward.
   The app reopens the last server on start (you can turn this off), and
   remembers the window's size and position.
+- **Alerts (optional, per server):** paste a *viewer* API token (Settings ▸
+  API tokens) next to a server to get desktop notifications for new findings
+  at or above a severity you choose, and for every response action waiting
+  for approval. The app checks every 30 seconds. The token is stored in the
+  system keychain (macOS Keychain, Windows Credential Manager, Secret Service
+  on Linux), never in `servers.json`. Admin tokens are refused. The first
+  check after start only records what is already open, so old findings don't
+  flood in. A finding alerts once, even if it keeps getting new events.
+- **Tray:** the menu bar / tray icon shows how many open findings and pending
+  approvals there are, with a line per server in its tooltip. It also has
+  Show, Findings, Actions, Switch Server and Quit. With alerts on, closing the
+  window keeps the app running in the tray; use Quit to stop it.
 - **Isolation:** only the bundled connect page may call the app's commands.
   Pages served by a Tracelume server run as a remote origin with no IPC
   access, so a compromised or malicious server can't reach the app or the
