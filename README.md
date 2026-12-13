@@ -74,6 +74,20 @@ Until the first ingest token exists (and `TRACELUME_INGEST_TOKEN` is unset),
 telemetry is accepted without a token into the default organization, so
 existing setups keep working; Tracelume logs a warning while that is the case.
 
+### Try it with the example shop
+
+[`examples/shop`](examples/shop) is a five-service web shop instrumented with
+the Go SDK. It comes with a load generator that sends shoppers, attacks
+(brute force, spraying, SQL injection, scanning, MFA guessing, privilege
+escalation and more) and payment outages, so findings, traces, metrics and
+anomalies appear within a minute:
+
+```bash
+cd examples/shop
+TRACELUME_TOKEN=tlm_... go run . -role all     # an ingest token from Settings ▸ API tokens
+go run . -role loadgen                         # in a second terminal
+```
+
 ### Send data
 
 The quickest way to instrument an app is a Tracelume SDK ([Python](sdks/python),
@@ -556,7 +570,8 @@ deploy/              docker-compose, collector example, ClickHouse S3 storage te
 sdks/python/         tracelume-sdk for Python (ASGI/WSGI middleware, logging bridge)
 sdks/typescript/     tracelume-sdk for Node.js (Express/node:http middleware)
 sdks/go/             Go SDK (net/http middleware, slog bridge)
-tools/simulator/     traffic + attack generator
+tools/simulator/     traffic + attack generator (synthetic OTel data)
+examples/shop/       example five-service Go shop with a load generator (real requests, attacks, outages)
 tools/sdk_e2e.py     end-to-end check for an SDK demo app (--token for the org's API token)
 tools/fake_oidc.js   test OpenID Connect provider for single sign-on
 ```
