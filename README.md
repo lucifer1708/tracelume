@@ -590,6 +590,10 @@ tools/fake_oidc.js   test OpenID Connect provider for single sign-on
 - The desktop app's notifications can't be clicked through to the finding yet, and builds are unsigned unless you add signing secrets (macOS Gatekeeper and Windows SmartScreen warn on first open).
 - Detection runs on one server's in-memory windows; running several Tracelume replicas behind a load balancer would split the counts. Rules and destinations are read at startup (restart to apply changes).
 
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and the checks CI runs, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
+
 ## Roadmap
 
 1. ~~Foundations~~
@@ -599,3 +603,7 @@ tools/fake_oidc.js   test OpenID Connect provider for single sign-on
 5. ~~Go / Python / TS SDKs with security-event helpers and middleware~~
 6. ~~RBAC, SSO, multi-tenancy, S3 tiering, approval-gated response actions~~
 7. ~~Tauri desktop app~~
+
+## License
+
+Tracelume is open source under the [Apache License 2.0](LICENSE).
