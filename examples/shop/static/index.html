@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Lumen Mart</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+  <h1>Lumen Mart</h1>
+  <p>An example shop for trying Tracelume. Its API is at <code>/api/products</code>, <code>/api/search?q=</code>,
+  <code>/api/login</code> and <code>/api/checkout</code>; the load generator (<code>go run . -role loadgen</code>) drives it.</p>
+  <ul id="products"></ul>
+  <script>
+    fetch("/api/products").then(r => r.json()).then(ps => {
+      const ul = document.getElementById("products");
+      for (const p of ps) { const li = document.createElement("li"); li.textContent = `${p.name} — $${p.price.toFixed(2)} (${p.stock} in stock)`; ul.append(li); }
+    });
+  </script>
+</body>
+</html>

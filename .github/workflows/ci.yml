@@ -64,7 +64,7 @@ jobs:
         run: npm ci && npm test
 
   sdk-go:
-    name: Go SDK
+    name: Go SDK and example shop
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -74,6 +74,9 @@ jobs:
           cache-dependency-path: sdks/go/go.sum
       - working-directory: sdks/go
         run: go vet ./... && go test ./...
+      - name: Example shop builds
+        working-directory: examples/shop
+        run: go vet ./... && go build ./...
 
   desktop:
     name: Desktop app
