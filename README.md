@@ -17,7 +17,7 @@ browser ─────── UI + REST :5080 ─────┴─ query API �
                                           AI agent ◄─► Claude API (read-only tools over the same data)
 ```
 
-## Status — Phases 1–6 (foundations, detection, AI agent, insights, SDKs, access & response) ✅
+## Status — Phases 1–7 (foundations, detection, AI agent, insights, SDKs, access & response, desktop app) ✅
 
 | Area | What works |
 |---|---|
@@ -31,6 +31,7 @@ browser ─────── UI + REST :5080 ─────┴─ query API �
 | Insights (Phase 4) | Log lines grouped into patterns at ingest (Drain-style), with a Patterns page showing new and rising patterns and a finding when a new error pattern appears; per-service baselines that flag unusual log volume, error logs, error spans, latency and services that go silent; scheduled hunts (search query, SQL, or AI brief) over longer windows |
 | SDKs (Phase 5) | Python, TypeScript (Node) and Go: one call to send traces, metrics and logs to Tracelume; security-event helpers (`login`, `mfa`, `permission_change`, `api_key`, `access_denied`…) in the schema detection expects; HTTP middleware (ASGI/WSGI, Express/`node:http`, `net/http`) that writes access logs with secrets removed from query strings. See [sdks/](sdks/) |
 | Access & response (Phase 6) | Sign-in with email/password or OpenID Connect single sign-on (PKCE, group → role mapping); roles viewer / analyst / admin; organizations with fully separate data, findings, AI agent and rules, and SQL limited to the org by ClickHouse row policies; API and ingest tokens per org; audit log; response actions (webhooks) that people or the AI agent request and admins approve before they run; cold storage of older telemetry on S3 through a ClickHouse storage policy |
+| Desktop app (Phase 7) | Tauri app for macOS, Windows and Linux that opens any Tracelume server's UI in a native window, with a server list, menus and shortcuts, and optional desktop notifications for new findings and pending approvals (viewer token kept in the system keychain) plus a tray icon. See [Desktop app](#desktop-app) |
 | Tooling | Simulator using the official OTel Python SDK, with brute-force / password-spray / slow-spray / SQLi attack scenarios and a payments outage |
 
 ## Run it
@@ -468,6 +469,22 @@ npm run tauri dev                      # development
 npm run tauri build                    # installers in src-tauri/target/release/bundle
 ```
 
+**Releases:** pushing a tag such as `desktop-v0.1.0` runs
+[`.github/workflows/desktop-release.yml`](.github/workflows/desktop-release.yml).
+It builds installers for macOS (Apple silicon and Intel), Windows and Linux
+into a draft GitHub release. The builds are unsigned unless you add the
+`APPLE_*` signing secrets to the repository.
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to
+`main` and on every pull request:
+
+- the server's clippy (warnings fail the build) and tests, after building the
+  embedded UI
+- the Python, TypeScript and Go SDK tests
+- the desktop app's clippy and tests on Linux
+
 ## REST API
 
 All endpoints except `/api/health` and `/api/auth/*` sign-in routes need a
@@ -534,6 +551,7 @@ core/tracelume-server/   Rust server: ingest, batcher, ClickHouse client, schema
   rules/default.yaml built-in detection rules
 ui/                  React + Vite + TypeScript UI
 desktop/             Tauri desktop app: connect page (desktop/src) and native shell (desktop/src-tauri)
+.github/workflows/    CI (server, UI, SDKs, desktop) and desktop installer releases
 deploy/              docker-compose, collector example, ClickHouse S3 storage template
 sdks/python/         tracelume-sdk for Python (ASGI/WSGI middleware, logging bridge)
 sdks/typescript/     tracelume-sdk for Node.js (Express/node:http middleware)
@@ -554,6 +572,7 @@ tools/fake_oidc.js   test OpenID Connect provider for single sign-on
 - AI triage and chat call the Claude API from the server; no local-model option yet. Verdicts are advice; the agent can propose response actions but never run them.
 - Incident grouping is per server process, like detection.
 - Patterns are mined per server process; logs ingested before Phase 4 have no pattern. Baselines need `min_history` of data per service before they judge it, and they don't model daily or weekly seasonality yet.
+- The desktop app's notifications can't be clicked through to the finding yet, and builds are unsigned unless you add signing secrets (macOS Gatekeeper and Windows SmartScreen warn on first open).
 - Detection runs on one server's in-memory windows; running several Tracelume replicas behind a load balancer would split the counts. Rules and destinations are read at startup (restart to apply changes).
 
 ## Roadmap
@@ -564,4 +583,4 @@ tools/fake_oidc.js   test OpenID Connect provider for single sign-on
 4. ~~Anomaly baselines, log pattern mining, scheduled hunts~~
 5. ~~Go / Python / TS SDKs with security-event helpers and middleware~~
 6. ~~RBAC, SSO, multi-tenancy, S3 tiering, approval-gated response actions~~
-7. Tauri desktop app
+7. ~~Tauri desktop app~~
