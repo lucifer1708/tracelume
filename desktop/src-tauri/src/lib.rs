@@ -4,10 +4,14 @@
 //! the commands below), then navigates to the chosen server. The server's own
 //! pages run as a remote origin: they sign in with the server's session cookie
 //! like a browser tab would, and have no access to the app's commands.
+//! Optional alerts (alerts.rs) poll servers with a viewer token from the
+//! keychain and raise desktop notifications; tray.rs shows the counts.
 
+mod alerts;
 mod servers;
+mod tray;
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{collections::HashMap, path::PathBuf, sync::Mutex};
 
 use serde::Serialize;
 use servers::{Health, Server, Store};
@@ -37,6 +41,11 @@ pub struct AppState {
     current: Mutex<Option<Server>>,
     /// The connect page's URL, which differs per platform and in development.
     home: Mutex<Option<Url>>,
+    /// Latest alert check per server id.
+    alert_status: Mutex<HashMap<String, alerts::Status>>,
+    /// Wakes the alert loop early after a change.
+    alerts_poke: tokio::sync::watch::Sender<u64>,
+    alerts_wake: tokio::sync::watch::Receiver<u64>,
 }
 
 impl AppState {
@@ -46,6 +55,14 @@ impl AppState {
 
     pub fn current(&self) -> Option<Server> {
         self.current.lock().unwrap().clone()
+    }
+
+    fn poke_alerts(&self) {
+        self.alerts_poke.send_modify(|n| *n += 1);
+    }
+
+    fn alerts_on(&self) -> bool {
+        self.store.lock().unwrap().servers.iter().any(|s| s.alerts)
     }
 }
 
@@ -74,7 +91,10 @@ fn add_server(state: State<'_, AppState>, name: String, url: String) -> Result<S
 fn remove_server(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let mut s = state.store.lock().unwrap();
     s.remove(&id);
-    state.save(&s)
+    alerts::delete_token(&id);
+    state.save(&s)?;
+    state.poke_alerts();
+    Ok(())
 }
 
 #[tauri::command]
@@ -102,6 +122,63 @@ fn open_server(app: AppHandle, state: State<'_, AppState>, id: String) -> Result
         s.get(&id).cloned().ok_or("that server is no longer in the list")?
     };
     show_server(&app, server, "/")
+}
+
+#[tauri::command]
+async fn enable_alerts(
+    state: State<'_, AppState>,
+    id: String,
+    token: String,
+    level: String,
+) -> Result<alerts::Who, String> {
+    if !alerts::LEVELS.contains(&level.as_str()) {
+        return Err("unknown severity level".into());
+    }
+    let server = state.store.lock().unwrap().get(&id).cloned().ok_or("that server is no longer in the list")?;
+    let who = alerts::verify(&server, &token).await.map_err(|e| e.to_string())?;
+    alerts::store_token(&id, token.trim()).map_err(|e| e.to_string())?;
+    {
+        let mut s = state.store.lock().unwrap();
+        if let Some(srv) = s.get_mut(&id) {
+            srv.alerts = true;
+            srv.alert_level = level;
+        }
+        state.save(&s)?;
+    }
+    state.poke_alerts();
+    Ok(who)
+}
+
+#[tauri::command]
+fn disable_alerts(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    alerts::delete_token(&id);
+    let mut s = state.store.lock().unwrap();
+    if let Some(srv) = s.get_mut(&id) {
+        srv.alerts = false;
+    }
+    state.save(&s)?;
+    state.alert_status.lock().unwrap().remove(&id);
+    state.poke_alerts();
+    Ok(())
+}
+
+#[tauri::command]
+fn set_alert_level(state: State<'_, AppState>, id: String, level: String) -> Result<(), String> {
+    if !alerts::LEVELS.contains(&level.as_str()) {
+        return Err("unknown severity level".into());
+    }
+    let mut s = state.store.lock().unwrap();
+    if let Some(srv) = s.get_mut(&id) {
+        srv.alert_level = level;
+    }
+    state.save(&s)?;
+    state.poke_alerts();
+    Ok(())
+}
+
+#[tauri::command]
+fn alert_status(state: State<'_, AppState>) -> HashMap<String, alerts::Status> {
+    state.alert_status.lock().unwrap().clone()
 }
 
 fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
@@ -157,10 +234,20 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Ok(menu)
 }
 
+pub fn show_window(app: &AppHandle) {
+    if let Ok(w) = main_window(app) {
+        w.show().ok();
+        w.unminimize().ok();
+        w.set_focus().ok();
+    }
+}
+
 pub fn on_menu(app: &AppHandle, id: &str) {
     let current = app.state::<AppState>().current();
     match id {
         "switch" => go_home(app),
+        "show" => show_window(app),
+        "quit" => app.exit(0),
         "reload" => {
             if let Ok(w) = main_window(app) {
                 w.reload().ok();
@@ -180,8 +267,11 @@ pub fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         other => {
-            if let (Some(server), Some((_, _, path, _))) = (current, PAGES.iter().find(|p| p.0 == other)) {
-                show_server(app, server, path).ok();
+            match (current, PAGES.iter().find(|p| p.0 == other)) {
+                (Some(server), Some((_, _, path, _))) => {
+                    show_server(app, server, path).ok();
+                }
+                _ => show_window(app),
             }
         }
     }
@@ -189,23 +279,22 @@ pub fn on_menu(app: &AppHandle, id: &str) {
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window(MAIN) {
-                w.show().ok();
-                w.unminimize().ok();
-                w.set_focus().ok();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let store_path = app.path().app_config_dir()?.join("servers.json");
             let store = Store::load(&store_path);
+            let (alerts_poke, alerts_wake) = tokio::sync::watch::channel(0);
             app.manage(AppState {
                 store_path,
                 store: Mutex::new(store),
                 current: Mutex::new(None),
                 home: Mutex::new(None),
+                alert_status: Mutex::new(HashMap::new()),
+                alerts_poke,
+                alerts_wake,
             });
 
             let handle = app.handle().clone();
@@ -224,6 +313,19 @@ pub fn run() {
                 })
                 .build()?;
             *app.state::<AppState>().home.lock().unwrap() = w.url().ok();
+            // With alerts on, closing the window keeps the app in the tray.
+            let handle = app.handle().clone();
+            let win = w.clone();
+            w.on_window_event(move |e| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = e
+                    && handle.state::<AppState>().alerts_on()
+                {
+                    api.prevent_close();
+                    win.hide().ok();
+                }
+            });
+            tray::create(app.handle())?;
+            tauri::async_runtime::spawn(alerts::run(app.handle().clone()));
 
             let menu = build_menu(app.handle())?;
             app.set_menu(menu)?;
@@ -236,7 +338,11 @@ pub fn run() {
             remove_server,
             set_reopen_last,
             check_server,
-            open_server
+            open_server,
+            enable_alerts,
+            disable_alerts,
+            set_alert_level,
+            alert_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tracelume");
