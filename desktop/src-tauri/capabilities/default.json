@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "connect-page",
+  "description": "The bundled connect page. Pages served by a Tracelume server are remote and get none of this.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-list-servers",
+    "allow-add-server",
+    "allow-remove-server",
+    "allow-set-reopen-last",
+    "allow-check-server",
+    "allow-open-server"
+  ]
+}
