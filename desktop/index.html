@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tracelume</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main class="connect">
+      <header>
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="5" fill="currentColor"/></svg>
+        <div>
+          <h1>Tracelume</h1>
+          <p class="muted">Choose a server to open.</p>
+        </div>
+      </header>
+
+      <section id="list-section">
+        <ul id="servers" class="servers"></ul>
+        <p id="empty" class="muted empty" hidden>No servers yet. Add the address of your Tracelume server below.</p>
+        <label class="check"><input type="checkbox" id="reopen" /> Open the last server when Tracelume starts</label>
+      </section>
+
+      <form id="add" class="card" autocomplete="off">
+        <h2>Add a server</h2>
+        <label><span>Address</span><input id="url" placeholder="https://tracelume.example.com or localhost:5080" required spellcheck="false" /></label>
+        <label><span>Name <span class="muted">(optional)</span></span><input id="name" placeholder="Production" maxlength="80" /></label>
+        <p id="status" class="status" role="status"></p>
+        <div class="row">
+          <button type="button" id="check" class="secondary">Test connection</button>
+          <button type="submit">Add and open</button>
+        </div>
+      </form>
+      <p class="muted foot">You sign in on the server's own page. The app stores only the server list.</p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

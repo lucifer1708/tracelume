@@ -425,6 +425,37 @@ follows each stream's retention. The policy must keep the tables' current
 volume (`default`) as its first volume. Settings → Storage shows rows and bytes
 per table and disk.
 
+## Desktop app
+
+`desktop/` is a Tauri 2 app for macOS, Windows and Linux. It opens a
+Tracelume server's web UI in a native window. Nothing is installed on the
+server side, and the app does not bundle a server or ClickHouse.
+
+- **Connect page:** add servers by address (`localhost:5080`,
+  `tracelume.example.com`). The app checks `/api/health` before saving one,
+  and flags plain `http` to another machine as not encrypted. The list is
+  saved to `servers.json` in the app's config folder.
+- **Sign-in:** you sign in on the server's page, with a password or SSO,
+  exactly as in a browser. The app never sees your password.
+- **Menus:** Server ▸ Switch Server… (⇧⌘S), Reload, Open in Browser; Go ▸
+  Findings, Incidents, Actions, Logs, Traces, Ask (⌘1–⌘6), Back, Forward.
+  The app reopens the last server on start (you can turn this off), and
+  remembers the window's size and position.
+- **Isolation:** only the bundled connect page may call the app's commands.
+  Pages served by a Tracelume server run as a remote origin with no IPC
+  access, so a compromised or malicious server can't reach the app or the
+  machine. Links that open a new window go to your default browser.
+
+Build it (needs Rust and Node, plus the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) on Linux):
+
+```bash
+cd desktop
+npm install
+npm run tauri dev                      # development
+npm run tauri build                    # installers in src-tauri/target/release/bundle
+```
+
 ## REST API
 
 All endpoints except `/api/health` and `/api/auth/*` sign-in routes need a
@@ -489,7 +520,8 @@ core/tracelume-server/   Rust server: ingest, batcher, ClickHouse client, schema
   src/sso.rs         OpenID Connect sign-in;  tenant.rs: per-org components and SQL users
   src/respond.rs     approval-gated response actions
   rules/default.yaml built-in detection rules
-ui/                  React + Vite + TypeScript UI (also the future Tauri shell's frontend)
+ui/                  React + Vite + TypeScript UI
+desktop/             Tauri desktop app: connect page (desktop/src) and native shell (desktop/src-tauri)
 deploy/              docker-compose, collector example, ClickHouse S3 storage template
 sdks/python/         tracelume-sdk for Python (ASGI/WSGI middleware, logging bridge)
 sdks/typescript/     tracelume-sdk for Node.js (Express/node:http middleware)
