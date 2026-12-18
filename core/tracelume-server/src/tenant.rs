@@ -15,7 +15,7 @@ use tracing::{info, warn};
 use crate::{
     agent::{self, Agent},
     ch::ClickHouse,
-    detect::Detector,
+    detect::{Detector, lab::Lab},
     insight::{anomaly::Baselines, hunts::Hunter, patterns::Miner},
     respond::Responder,
 };
@@ -42,6 +42,7 @@ pub struct Tenant {
     /// or the AI agent. None when Tracelume cannot create ClickHouse users.
     pub sql: Option<ClickHouse>,
     pub detect: Arc<Detector>,
+    pub lab: Arc<Lab>,
     pub agent: Arc<Agent>,
     pub patterns: Arc<Miner>,
     pub baselines: Arc<Baselines>,
@@ -100,14 +101,15 @@ impl Tenants {
             }
         };
         let detect = Detector::start(ch.clone(), org, self.rules_dir.as_deref(), self.public_url.clone()).await?;
-        let agent = Agent::start(agent::AgentConfig::from_env(), ch.clone(), org, detect.findings.clone(), sql.clone()).await?;
+        let lab = Lab::new(ch.clone(), org);
+        let agent = Agent::start(agent::AgentConfig::from_env(), ch.clone(), org, detect.findings.clone(), sql.clone(), lab.clone()).await?;
         let patterns = Miner::start(detect.patterns.clone(), ch.clone(), org, detect.findings.clone()).await?;
         let baselines = Baselines::start(detect.anomalies.clone(), ch.clone(), org, detect.findings.clone())?;
         let hunts = Hunter::start(detect.hunts.clone(), ch.clone(), org, detect.findings.clone(), agent.clone()).await?;
         let actions = Responder::start(detect.actions.clone(), ch.clone(), org, detect.findings.clone()).await?;
         agent.offer_actions(actions.clone());
         info!(org, sql = sql.is_some(), actions = actions.specs().len(), "organization started");
-        Ok(Tenant { org: org.to_string(), ch, sql, detect, agent, patterns, baselines, hunts, actions })
+        Ok(Tenant { org: org.to_string(), ch, sql, detect, lab, agent, patterns, baselines, hunts, actions })
     }
 }
 

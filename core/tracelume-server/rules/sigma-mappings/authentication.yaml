@@ -1,0 +1,46 @@
+# How Sigma rules for sign-in events map to Tracelume's security event schema
+# and to Linux authentication logs collected through syslog.
+mappings:
+  - name: authentication
+    logsources:
+      - {category: authentication}
+    match:
+      event.name: auth.login
+    group_by: [source.ip]
+    keywords: [body, event.reason]
+    fields:
+      # `values` translates the rule's values as well as the field name.
+      action: {field: event.outcome, values: {failure: failure, failed: failure, success: success}}
+      outcome: {field: event.outcome, values: {failure: failure, failed: failure, success: success}}
+      user: user.id
+      username: user.id
+      src_user: user.id
+      TargetUserName: user.id
+      src_ip: source.ip
+      source_ip: source.ip
+      c-ip: source.ip
+      src_country: source.geo.country_iso_code
+      dst_ip: destination.ip|server.address|service.name
+      useragent: user_agent.original
+
+  - name: linux-sshd
+    logsources:
+      - {product: linux, service: sshd}
+    match:
+      syslog.appname|appname|process.name|service.name: {startswith: sshd}
+    group_by: [host.name|service.name]
+    keywords: [body]
+    fields: {}
+
+  - name: linux-auth
+    logsources:
+      - {product: linux, service: auth}
+    match:
+      # auth and authpriv
+      syslog.facility|facility: [4, 10, auth, authpriv]
+    group_by: [host.name|service.name]
+    keywords: [body]
+    fields:
+      pam_message: pam_message
+      pam_user: pam_user|user.id
+      pam_rhost: pam_rhost|source.ip

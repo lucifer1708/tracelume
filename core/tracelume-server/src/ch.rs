@@ -166,6 +166,46 @@ impl ClickHouse {
         })
     }
 
+    /// Run a read query and stream its rows, one JSON object per item group,
+    /// without holding the whole result. Dropping the stream stops the query.
+    pub async fn stream_lines(
+        &self,
+        sql: &str,
+        params: &[(String, String)],
+    ) -> Result<impl futures::Stream<Item = Result<Vec<Vec<u8>>>> + use<>> {
+        let mut q: Vec<(String, String)> = params.iter().map(|(k, v)| (format!("param_{k}"), v.clone())).collect();
+        for (k, v) in [
+            ("default_format", "JSONEachRow"),
+            ("output_format_json_quote_64bit_integers", "0"),
+            ("readonly", "2"),
+            ("max_execution_time", "300"),
+            ("cancel_http_readonly_queries_on_client_close", "1"),
+        ] {
+            q.push((k.into(), v.into()));
+        }
+        let resp = self.req(true).timeout(std::time::Duration::from_secs(300)).query(&q).body(sql.to_string()).send().await?;
+        if !resp.status().is_success() {
+            check(resp).await?;
+            bail!("ClickHouse refused the query");
+        }
+        let mut body = resp.bytes_stream();
+        Ok(async_stream::try_stream! {
+            let mut buf: Vec<u8> = vec![];
+            while let Some(chunk) = futures::StreamExt::next(&mut body).await {
+                buf.extend_from_slice(&chunk.context("reading from ClickHouse")?);
+                let Some(end) = buf.iter().rposition(|b| *b == b'\n') else { continue };
+                let rest = buf.split_off(end + 1);
+                let lines: Vec<Vec<u8>> = buf.split(|b| *b == b'\n').filter(|l| !l.is_empty()).map(<[u8]>::to_vec).collect();
+                buf = rest;
+                yield lines;
+            }
+            // An error after the first rows arrives as text in the body.
+            if !buf.is_empty() {
+                Err(anyhow::anyhow!("ClickHouse: {}", String::from_utf8_lossy(&buf).trim()))?;
+            }
+        })
+    }
+
     pub async fn ping(&self) -> bool {
         self.http
             .get(format!("{}/ping", self.url))

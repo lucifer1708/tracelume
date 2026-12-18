@@ -18,7 +18,7 @@ import { ago, SevPill } from "./Security";
 
 let statusP: Promise<AgentStatus> | null = null;
 /** Agent status, fetched once per page load. */
-function useAgentStatus(): [AgentStatus | null, () => void] {
+export function useAgentStatus(): [AgentStatus | null, () => void] {
   const [s, setS] = useState<AgentStatus | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -64,6 +64,9 @@ const TOOL_LABEL: Record<string, string> = {
   get_finding: "Opened finding",
   run_sql: "Ran SQL",
   submit_triage: "Recorded verdict",
+  log_fields: "Listed fields",
+  test_rule: "Tested rule",
+  propose_rule: "Proposed rule",
 };
 
 function toolSummary(name: string, input: Record<string, unknown>): string {
@@ -81,12 +84,15 @@ function toolSummary(name: string, input: Record<string, unknown>): string {
       return [str("text"), str("status"), str("severity")].filter(Boolean).join(" · ") || "recent";
     case "submit_triage":
       return str("verdict");
+    case "test_rule":
+    case "propose_rule":
+      return str("yaml").match(/^id:\s*(.+)$/m)?.[1] ?? "";
     default:
       return str("query") || "*";
   }
 }
 
-function ToolStep({ name, input, ok, preview }: { name: string; input: Record<string, unknown>; ok: boolean | null; preview: string }) {
+export function ToolStep({ name, input, ok, preview }: { name: string; input: Record<string, unknown>; ok: boolean | null; preview: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={`tool-step ${ok === false ? "bad" : ""}`}>
@@ -120,7 +126,15 @@ export function Markdown({ text }: { text: string }) {
       i++;
       while (i < lines.length && !lines[i].startsWith("```")) body.push(lines[i++]);
       i++;
-      out.push(<pre key={out.length} className="mono md-code">{body.join("\n")}</pre>);
+      const code = body.join("\n");
+      out.push(<pre key={out.length} className="mono md-code">{code}</pre>);
+      if (/^```ya?ml/.test(l) && /^id:/m.test(code) && /^severity:/m.test(code)) {
+        out.push(
+          <Link key={out.length} className="btn" to="/rules/lab" state={{ yaml: code }}>
+            Open in rule lab
+          </Link>,
+        );
+      }
     } else if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
       const cells = (s: string) => s.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
       const head = cells(l);

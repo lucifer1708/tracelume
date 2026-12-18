@@ -435,3 +435,22 @@ button.link:hover { color: var(--accent); }
 .pill.act-executed { border-color: var(--ok); color: var(--ok); }
 .pill.act-failed { border-color: var(--err); color: var(--err); }
 .pill.act-rejected, .pill.act-expired { color: var(--muted); }
+
+/* ---------------- rule lab ---------------- */
+a.primary:hover { text-decoration: none; }
+.lab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .lab { grid-template-columns: minmax(0, 1fr); } }
+textarea.lab-editor { min-height: 420px; font-size: 12px; white-space: pre; overflow-x: auto; }
+.lab-draft { display: flex; gap: 8px; align-items: flex-end; }
+.lab-draft textarea { flex: 1; resize: vertical; }
+.lab-progress { width: 100%; accent-color: var(--accent); }
+.lab-limited { border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); color: var(--warn); border-radius: 6px; padding: 8px 12px; }
+.lab-bars { height: 56px; }
+.bar-matches { background: var(--info); }
+.bar-findings { background: var(--err); }
+.lab-list { max-height: 320px; overflow-y: auto; }
+.lab-finding { display: flex; gap: 8px; align-items: center; }
+.lab-finding .body-clip { flex: 1; min-width: 0; }
+.lab-file { position: relative; cursor: pointer; }
+.lab-file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.lab-file:focus-within { border-color: var(--accent); }

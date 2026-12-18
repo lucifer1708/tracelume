@@ -1,0 +1,42 @@
+id: sigma.953d460b-f810-420a-97a2-cfca4c98e602
+name: Source Code Enumeration Detection by Keyword
+description: |-
+  Detects source code enumeration that use GET requests by keyword searches in URL strings
+
+  Sigma rule by James Ahearn (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: medium
+category: discovery
+mitre:
+- T1083
+match:
+  http.request.method|http.method:
+    exists: true
+match_any:
+- url.path_and_query:
+    contains: .git/
+    nocase: true
+- user_agent.original:
+    contains: .git/
+    nocase: true
+- http.request.header.referer:
+    contains: .git/
+    nocase: true
+- body:
+    contains: .git/
+    nocase: true
+group_by:
+- client.address|source.ip
+window: 5m
+title: Source Code Enumeration Detection by Keyword ({client.address|source.ip})
+origin:
+  type: sigma
+  id: 953d460b-f810-420a-97a2-cfca4c98e602
+  version: 2022-10-05
+  status: test
+  author: James Ahearn
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: web_source_code_enumeration.yml
+  references:
+  - https://pentester.land/tutorials/2018/10/25/source-code-disclosure-via-exposed-git-folder.html
+  - https://medium.com/@logicbomb_1/bugbounty-how-i-was-able-to-download-the-source-code-of-indias-largest-telecom-service-52cf5c5640a1

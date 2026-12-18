@@ -1,0 +1,40 @@
+id: sigma.fc947f8e-ea81-4b14-9a7b-13f888f94e18
+name: Failed Logins with Different Accounts from Single Source - Linux
+description: |-
+  Detects suspicious failed logins with different user accounts from a single source system
+
+  Known false positives: Terminal servers; Jump servers; Workstations with frequently changing users
+
+  Sigma rule by Florian Roth (Nextron Systems) (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: medium
+category: credential-access
+mitre:
+- T1110
+match:
+  pam_message:
+    eq: authentication failure
+    nocase: true
+  pam_rhost|source.ip:
+    exists: true
+  pam_user|user.id:
+    exists: true
+  syslog.facility|facility:
+  - 4
+  - 10
+  - auth
+  - authpriv
+group_by:
+- pam_rhost|source.ip
+distinct: pam_user|user.id
+threshold: 4
+window: 24h
+title: Failed Logins with Different Accounts from Single Source - Linux ({pam_rhost|source.ip})
+origin:
+  type: sigma
+  id: fc947f8e-ea81-4b14-9a7b-13f888f94e18
+  version: 2023-03-24
+  status: unsupported
+  author: Florian Roth (Nextron Systems)
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: lnx_auth_susp_failed_logons_single_source.yml

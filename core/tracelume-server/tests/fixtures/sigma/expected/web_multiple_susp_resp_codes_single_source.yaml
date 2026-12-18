@@ -1,0 +1,34 @@
+id: sigma.6fdfc796-06b3-46e8-af08-58f3505318af
+name: Multiple Suspicious Resp Codes Caused by Single Client
+description: |-
+  Detects possible exploitation activity or bugs in a web application
+
+  Known false positives: Unstable application; Application that misuses the response codes
+
+  Sigma rule by Thomas Patzke (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: medium
+category: initial-access
+mitre:
+- T1190
+match:
+  http.request.method|http.method:
+    exists: true
+  http.response.status_code|http.status_code:
+  - 400
+  - 401
+  - 403
+  - 500
+group_by:
+- client.address|source.ip
+threshold: 11
+window: 10m
+title: Multiple Suspicious Resp Codes Caused by Single Client ({client.address|source.ip})
+origin:
+  type: sigma
+  id: 6fdfc796-06b3-46e8-af08-58f3505318af
+  version: 2023-03-24
+  status: unsupported
+  author: Thomas Patzke
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: web_multiple_susp_resp_codes_single_source.yml

@@ -1,0 +1,113 @@
+id: sigma.65354b83-a2ea-4ea6-8414-3ab38be0d409
+name: Cross Site Scripting Strings
+description: |-
+  Detects XSS attempts injected via GET requests in access logs
+
+  Known false positives: JavaScripts,CSS Files and PNG files; User searches in search boxes of the respective website; Internal vulnerability scanners can cause some serious FPs when used, if you experience a lot of FPs due to this think of adding more filters such as "User Agent" strings and more response codes
+
+  Sigma rule by Saw Win Naung, Nasreddine Bencherchali (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: high
+category: initial-access
+mitre:
+- T1189
+match:
+  http.request.method|http.method:
+    eq: GET
+    nocase: true
+match_any:
+- url.path_and_query:
+    contains:
+    - =<script>
+    - =%3Cscript%3E
+    - =%253Cscript%253E
+    - '<iframe '
+    - '%3Ciframe '
+    - '<svg '
+    - '%3Csvg '
+    - document.cookie
+    - document.domain
+    - ' onerror='
+    - ' onresize='
+    - ' onload="'
+    - onmouseover=
+    - ${alert
+    - javascript:alert
+    - javascript%3Aalert
+    nocase: true
+- user_agent.original:
+    contains:
+    - =<script>
+    - =%3Cscript%3E
+    - =%253Cscript%253E
+    - '<iframe '
+    - '%3Ciframe '
+    - '<svg '
+    - '%3Csvg '
+    - document.cookie
+    - document.domain
+    - ' onerror='
+    - ' onresize='
+    - ' onload="'
+    - onmouseover=
+    - ${alert
+    - javascript:alert
+    - javascript%3Aalert
+    nocase: true
+- http.request.header.referer:
+    contains:
+    - =<script>
+    - =%3Cscript%3E
+    - =%253Cscript%253E
+    - '<iframe '
+    - '%3Ciframe '
+    - '<svg '
+    - '%3Csvg '
+    - document.cookie
+    - document.domain
+    - ' onerror='
+    - ' onresize='
+    - ' onload="'
+    - onmouseover=
+    - ${alert
+    - javascript:alert
+    - javascript%3Aalert
+    nocase: true
+- body:
+    contains:
+    - =<script>
+    - =%3Cscript%3E
+    - =%253Cscript%253E
+    - '<iframe '
+    - '%3Ciframe '
+    - '<svg '
+    - '%3Csvg '
+    - document.cookie
+    - document.domain
+    - ' onerror='
+    - ' onresize='
+    - ' onload="'
+    - onmouseover=
+    - ${alert
+    - javascript:alert
+    - javascript%3Aalert
+    nocase: true
+where:
+  not:
+    match:
+      http.response.status_code|http.status_code: 404
+group_by:
+- client.address|source.ip
+window: 5m
+title: Cross Site Scripting Strings ({client.address|source.ip})
+origin:
+  type: sigma
+  id: 65354b83-a2ea-4ea6-8414-3ab38be0d409
+  version: 2022-06-14
+  status: test
+  author: Saw Win Naung, Nasreddine Bencherchali
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: web_xss_in_access_logs.yml
+  references:
+  - https://web.archive.org/web/20251215224505/https://github.com/payloadbox/xss-payload-list
+  - https://portswigger.net/web-security/cross-site-scripting/contexts

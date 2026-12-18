@@ -8,6 +8,7 @@ import { Services, Sql, Streams } from "./pages/Other";
 import { Ask, Incidents } from "./pages/Agent";
 import { Actions, ActionsBadge, AuthGate, Settings, SideAccount, useMe } from "./pages/Account";
 import { Hunts, Patterns } from "./pages/Insights";
+import { ImportSigma, RuleLab } from "./pages/RuleLab";
 import { Findings, OpenBadge, Rules } from "./pages/Security";
 import { Traces, TraceView } from "./pages/Traces";
 import "./styles.css";
@@ -105,6 +106,8 @@ function Shell() {
             <Route path="/findings" element={<Findings />} />
             <Route path="/findings/:id" element={<Findings />} />
             <Route path="/rules" element={<Rules />} />
+            <Route path="/rules/lab" element={<RuleLab />} />
+            <Route path="/rules/import" element={<ImportSigma />} />
             <Route path="/incidents" element={<Incidents />} />
             <Route path="/incidents/:id" element={<Incidents />} />
             <Route path="/ask" element={<Ask />} />

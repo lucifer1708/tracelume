@@ -20,7 +20,7 @@ pub const STATUSES: &[&str] = &["open", "acknowledged", "resolved", "false_posit
 const MAX_SAMPLES: usize = 10;
 const MAX_DISTINCT: usize = 100;
 /// Findings not seen for this long are dropped from memory (they stay in ClickHouse).
-const ACTIVE_FOR_MS: i64 = 24 * 3600 * 1000;
+pub const ACTIVE_FOR_MS: i64 = 24 * 3600 * 1000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Finding {
@@ -51,6 +51,64 @@ pub struct Finding {
     pub note: String,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+impl Finding {
+    pub fn from_trigger(org: &str, rule: &Rule, t: Trigger, now: i64) -> Finding {
+        let s = &rule.spec;
+        Finding {
+            id: uuid::Uuid::new_v4().to_string(),
+            org: org.to_string(),
+            rule_id: s.id.clone(),
+            rule_name: s.name.clone(),
+            severity: s.severity.as_str().into(),
+            category: s.category.clone(),
+            mitre: s.mitre.clone(),
+            title: s
+                .title
+                .as_deref()
+                .map(|tpl| fill_title(tpl, &t))
+                .unwrap_or_else(|| s.name.clone()),
+            description: s.description.trim().to_string(),
+            query: search_query(rule, &t.entity),
+            entity: t.entity,
+            stream: t.stream,
+            source: format!("{:?}", s.source).to_lowercase(),
+            first_seen: t.first_seen,
+            last_seen: t.last_seen,
+            count: t.count,
+            distinct_field: s.distinct.clone().unwrap_or_default(),
+            distinct_count: t.distinct_values.len() as u64,
+            distinct_values: t.distinct_values.into_iter().take(MAX_DISTINCT).collect(),
+            samples: t.samples.into_iter().take(MAX_SAMPLES).collect(),
+            status: "open".into(),
+            note: String::new(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    /// Whether a match at `ts_ms` still belongs to this finding.
+    pub fn accepts(&self, rule: &Rule, ts_ms: i64) -> bool {
+        matches!(self.status.as_str(), "open" | "acknowledged") && ts_ms - self.last_seen <= rule.suppress_ms
+    }
+
+    /// Count one more matching event.
+    pub fn absorb(&mut self, ts_ms: i64, distinct: Option<&str>, sample: impl FnOnce() -> Value) {
+        self.count += 1;
+        self.last_seen = self.last_seen.max(ts_ms);
+        if let Some(d) = distinct
+            && !self.distinct_values.iter().any(|v| v == d)
+        {
+            self.distinct_count += 1;
+            if self.distinct_values.len() < MAX_DISTINCT {
+                self.distinct_values.push(d.to_string());
+            }
+        }
+        if self.samples.len() < MAX_SAMPLES {
+            self.samples.push(sample());
+        }
+    }
 }
 
 /// A finding from a detector that is not a streaming rule.
@@ -265,65 +323,21 @@ impl FindingStore {
             g.by_key.remove(&k);
             return false;
         };
-        let live = matches!(f.status.as_str(), "open" | "acknowledged")
-            && ts_ms - f.last_seen <= rule.suppress_ms;
-        if !live {
+        if !f.accepts(rule, ts_ms) {
             g.by_key.remove(&k);
             return false;
         }
-        f.count += 1;
-        f.last_seen = f.last_seen.max(ts_ms);
-        if let Some(d) = distinct
-            && !f.distinct_values.iter().any(|v| v == d)
-        {
-            f.distinct_count += 1;
-            if f.distinct_values.len() < MAX_DISTINCT {
-                f.distinct_values.push(d.to_string());
-            }
-        }
-        if f.samples.len() < MAX_SAMPLES {
-            f.samples.push(sample());
-        }
+        f.absorb(ts_ms, distinct, sample);
         g.dirty.insert(id);
         true
     }
 
     /// A rule fired: open a finding and alert on it.
     pub fn open(&self, rule: &Rule, t: Trigger) -> Finding {
-        let now = now_ms();
-        let s = &rule.spec;
-        let f = Finding {
-            id: uuid::Uuid::new_v4().to_string(),
-            org: self.org.clone(),
-            rule_id: s.id.clone(),
-            rule_name: s.name.clone(),
-            severity: s.severity.as_str().into(),
-            category: s.category.clone(),
-            mitre: s.mitre.clone(),
-            title: s
-                .title
-                .as_deref()
-                .map(|tpl| fill_title(tpl, &t))
-                .unwrap_or_else(|| s.name.clone()),
-            description: s.description.trim().to_string(),
-            query: search_query(rule, &t.entity),
-            entity: t.entity,
-            stream: t.stream,
-            source: format!("{:?}", s.source).to_lowercase(),
-            first_seen: t.first_seen,
-            last_seen: t.last_seen,
-            count: t.count,
-            distinct_field: s.distinct.clone().unwrap_or_default(),
-            distinct_count: t.distinct_values.len() as u64,
-            distinct_values: t.distinct_values.into_iter().take(MAX_DISTINCT).collect(),
-            samples: t.samples.into_iter().take(MAX_SAMPLES).collect(),
-            status: "open".into(),
-            note: String::new(),
-            created_at: now,
-            updated_at: now,
-        };
+        let key = (rule.spec.id.clone(), t.key.clone());
+        let f = Finding::from_trigger(&self.org, rule, t, now_ms());
         let mut g = self.inner.lock().unwrap();
-        g.by_key.insert((s.id.clone(), t.key), f.id.clone());
+        g.by_key.insert(key, f.id.clone());
         g.by_id.insert(f.id.clone(), f.clone());
         g.dirty.insert(f.id.clone());
         drop(g);

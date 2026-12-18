@@ -4,13 +4,16 @@
 
 pub mod alerts;
 pub mod findings;
+pub mod lab;
 pub mod rules;
+pub mod saved;
+pub mod sigma;
 
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, RwLock,
         atomic::{AtomicI64, AtomicU64, Ordering},
     },
     time::Duration,
@@ -37,11 +40,12 @@ const MAX_EVENTS: usize = 20_000;
 const MAX_GROUPS: usize = 200_000;
 const KEEP_SAMPLES: usize = 5;
 
-#[derive(Default)]
+/// Counters for one rule. Clones share them, so they survive a reload.
+#[derive(Default, Clone)]
 pub struct RuleStats {
-    pub matched: AtomicU64,
-    pub fired: AtomicU64,
-    pub last_fired_ms: AtomicI64,
+    pub matched: Arc<AtomicU64>,
+    pub fired: Arc<AtomicU64>,
+    pub last_fired_ms: Arc<AtomicI64>,
 }
 
 pub struct Stats {
@@ -66,9 +70,55 @@ pub struct Hit {
     sample: Value,
 }
 
+/// The rules in force. Replaced as a whole when a saved rule changes.
+pub struct RuleSet {
+    /// Enabled rules.
+    rules: Arc<Vec<Rule>>,
+    stats: Arc<Stats>,
+    /// Every rule, including the ones that are off.
+    specs: Vec<rules::RuleSpec>,
+    has_logs: bool,
+    has_spans: bool,
+}
+
+impl RuleSet {
+    fn new(all: Vec<Rule>, prev: Option<&RuleSet>) -> RuleSet {
+        let specs: Vec<rules::RuleSpec> = all.iter().map(|r| r.spec.clone()).collect();
+        let rules: Vec<Rule> = all.into_iter().filter(|r| r.spec.enabled).collect();
+        let count = |f: fn(&Stats) -> &AtomicU64| AtomicU64::new(prev.map_or(0, |p| f(&p.stats).load(Ordering::Relaxed)));
+        let rule_stats = |r: &Rule| {
+            prev.and_then(|p| p.rules.iter().position(|o| o.spec.id == r.spec.id).map(|i| p.stats.rules[i].clone()))
+                .unwrap_or_default()
+        };
+        RuleSet {
+            stats: Arc::new(Stats {
+                events: count(|s| &s.events),
+                hits: count(|s| &s.hits),
+                hits_dropped: count(|s| &s.hits_dropped),
+                groups_dropped: count(|s| &s.groups_dropped),
+                rules: rules.iter().map(rule_stats).collect(),
+            }),
+            has_logs: rules.iter().any(|r| r.spec.source == Source::Logs),
+            has_spans: rules.iter().any(|r| r.spec.source == Source::Spans),
+            rules: Arc::new(rules),
+            specs,
+        }
+    }
+}
+
+enum Msg {
+    /// Hits carry the rule set their rule numbers refer to.
+    Hits(Arc<RuleSet>, Vec<Hit>),
+    Reload(Arc<RuleSet>),
+}
+
 pub struct Detector {
-    pub rules: Arc<Vec<Rule>>,
-    pub stats: Arc<Stats>,
+    live: RwLock<Arc<RuleSet>>,
+    /// Rules from the binary and the rule files.
+    file_specs: Vec<rules::RuleSpec>,
+    /// Rules saved from the UI or API; they replace file rules with the same id.
+    saved: saved::SavedRules,
+    pub rules_dir: Option<PathBuf>,
     pub findings: Arc<FindingStore>,
     pub alerts: Arc<Alerter>,
     pub sources: Vec<String>,
@@ -77,10 +127,7 @@ pub struct Detector {
     pub anomalies: rules::AnomalySpec,
     pub patterns: rules::PatternSpec,
     pub actions: Vec<crate::respond::ActionSpec>,
-    all_specs: Vec<rules::RuleSpec>,
-    tx: mpsc::Sender<Vec<Hit>>,
-    has_logs: bool,
-    has_spans: bool,
+    tx: mpsc::Sender<Msg>,
 }
 
 impl Detector {
@@ -91,36 +138,44 @@ impl Detector {
         public_url: Option<String>,
     ) -> Result<Arc<Self>> {
         let loaded = rules::load(rules_dir, Some(org))?;
-        let all_specs: Vec<rules::RuleSpec> = loaded.rules.iter().map(|r| r.spec.clone()).collect();
-        let rules: Vec<Rule> = loaded
-            .rules
-            .into_iter()
-            .filter(|r| r.spec.enabled)
-            .collect();
+        let file_specs: Vec<rules::RuleSpec> = loaded.rules.iter().map(|r| r.spec.clone()).collect();
+        let saved = saved::SavedRules::load(ch.clone(), org).await?;
+        let set = Arc::new(RuleSet::new(saved.merge(&file_specs), None));
         info!(
-            rules = rules.len(),
+            rules = set.rules.len(),
+            saved = saved.len(),
             destinations = loaded.destinations.len(),
             sources = %loaded.sources.join(", "),
             "detection rules loaded"
         );
         let alerts = Alerter::new(loaded.destinations, public_url);
         let findings = FindingStore::new(ch, org, alerts.clone()).await?;
-        let stats = Arc::new(Stats {
-            events: AtomicU64::new(0),
-            hits: AtomicU64::new(0),
-            hits_dropped: AtomicU64::new(0),
-            groups_dropped: AtomicU64::new(0),
-            rules: rules.iter().map(|_| RuleStats::default()).collect(),
-        });
-        let rules = Arc::new(rules);
-        let (tx, mut rx) = mpsc::channel::<Vec<Hit>>(4096);
-        let mut engine = Engine::new(rules.clone(), stats.clone(), findings.clone());
+        let (tx, mut rx) = mpsc::channel::<Msg>(4096);
+        let mut current = set.clone();
+        let mut engine = Engine::new(set.rules.clone(), set.stats.clone(), findings.clone());
         tokio::spawn(async move {
             let mut gc = tokio::time::interval(Duration::from_secs(30));
             loop {
                 tokio::select! {
                     batch = rx.recv() => match batch {
-                        Some(hits) => hits.into_iter().for_each(|h| engine.handle(h)),
+                        Some(Msg::Hits(set, hits)) => {
+                            let moved = !Arc::ptr_eq(&set, &current);
+                            for mut h in hits {
+                                if moved {
+                                    // Matched just before a reload: find the rule's new number.
+                                    let id = &set.rules[h.rule].spec.id;
+                                    match current.rules.iter().position(|r| r.spec.id == *id) {
+                                        Some(i) => h.rule = i,
+                                        None => continue,
+                                    }
+                                }
+                                engine.handle(h);
+                            }
+                        }
+                        Some(Msg::Reload(set)) => {
+                            engine.reload(set.rules.clone(), set.stats.clone());
+                            current = set;
+                        }
                         None => break,
                     },
                     _ = gc.tick() => engine.gc(chrono::Utc::now().timestamp_millis()),
@@ -128,10 +183,10 @@ impl Detector {
             }
         });
         Ok(Arc::new(Detector {
-            has_logs: rules.iter().any(|r| r.spec.source == Source::Logs),
-            has_spans: rules.iter().any(|r| r.spec.source == Source::Spans),
-            rules,
-            stats,
+            live: RwLock::new(set),
+            file_specs,
+            saved,
+            rules_dir: rules_dir.map(Path::to_path_buf),
             findings,
             alerts,
             sources: loaded.sources,
@@ -139,47 +194,87 @@ impl Detector {
             anomalies: loaded.anomalies,
             patterns: loaded.patterns,
             actions: loaded.actions,
-            all_specs,
             tx,
         }))
     }
 
+    fn live(&self) -> Arc<RuleSet> {
+        self.live.read().unwrap().clone()
+    }
+
+    /// A rule as it is now, and whether it is a saved one.
+    pub fn rule_yaml(&self, id: &str) -> Option<(String, bool)> {
+        if let Some(y) = self.saved.yaml(id) {
+            return Some((y, true));
+        }
+        let spec = self.file_specs.iter().find(|s| s.id == id)?;
+        rules::to_yaml(spec).ok().map(|y| (y, false))
+    }
+
+    /// Save rules for this organization and start using them.
+    pub async fn save_rules(&self, list: Vec<saved::SavedRule>) -> Result<()> {
+        let _g = self.saved.writing.lock().await;
+        self.saved.put(list).await?;
+        self.reload().await
+    }
+
+    /// Remove a saved rule. A rule file or built-in rule with its id applies again.
+    pub async fn delete_rule(&self, id: &str) -> Result<bool> {
+        let _g = self.saved.writing.lock().await;
+        if !self.saved.remove(id).await? {
+            return Ok(false);
+        }
+        self.reload().await?;
+        Ok(true)
+    }
+
+    async fn reload(&self) -> Result<()> {
+        let set = Arc::new(RuleSet::new(self.saved.merge(&self.file_specs), Some(&self.live())));
+        // The engine must know the new set before any hit refers to it.
+        self.tx.send(Msg::Reload(set.clone())).await.map_err(|_| anyhow::anyhow!("the detection engine has stopped"))?;
+        *self.live.write().unwrap() = set;
+        Ok(())
+    }
+
     pub fn observe_logs(&self, rows: &[LogRow]) {
-        if self.has_logs {
-            self.observe(rows.iter().map(Event::from_log), Source::Logs, rows.len());
+        let set = self.live();
+        if set.has_logs {
+            self.observe(set, rows.iter().map(Event::from_log), Source::Logs, rows.len());
         }
     }
 
     pub fn observe_spans(&self, rows: &[SpanRow]) {
-        if self.has_spans {
-            self.observe(rows.iter().map(Event::from_span), Source::Spans, rows.len());
+        let set = self.live();
+        if set.has_spans {
+            self.observe(set, rows.iter().map(Event::from_span), Source::Spans, rows.len());
         }
     }
 
-    fn observe<'a>(&self, events: impl Iterator<Item = Event<'a>>, src: Source, n: usize) {
-        self.stats.events.fetch_add(n as u64, Ordering::Relaxed);
+    fn observe<'a>(&self, set: Arc<RuleSet>, events: impl Iterator<Item = Event<'a>>, src: Source, n: usize) {
+        set.stats.events.fetch_add(n as u64, Ordering::Relaxed);
         let now = chrono::Utc::now().timestamp_millis();
         let hits: Vec<Hit> = events
-            .flat_map(|e| hits_for(&self.rules, &e, src, now))
+            .flat_map(|e| hits_for(&set.rules, &e, src, now))
             .collect();
         if hits.is_empty() {
             return;
         }
         let n = hits.len() as u64;
-        self.stats.hits.fetch_add(n, Ordering::Relaxed);
+        set.stats.hits.fetch_add(n, Ordering::Relaxed);
         // Detection is best effort: never slow down or fail ingestion.
-        if self.tx.try_send(hits).is_err() {
-            self.stats.hits_dropped.fetch_add(n, Ordering::Relaxed);
+        if self.tx.try_send(Msg::Hits(set.clone(), hits)).is_err() {
+            set.stats.hits_dropped.fetch_add(n, Ordering::Relaxed);
             warn!(n, "detection queue full, dropping hits");
         }
     }
 
     pub fn rules_json(&self) -> Value {
-        let all = &self.all_specs;
-        let stats: HashMap<&str, &RuleStats> = self
+        let set = self.live();
+        let all = &set.specs;
+        let stats: HashMap<&str, &RuleStats> = set
             .rules
             .iter()
-            .zip(&self.stats.rules)
+            .zip(&set.stats.rules)
             .map(|(r, s)| (r.spec.id.as_str(), s))
             .collect();
         let rules: Vec<Value> = all
@@ -188,6 +283,7 @@ impl Detector {
                 let s = stats.get(spec.id.as_str());
                 let mut v = serde_json::to_value(spec).unwrap_or(json!({}));
                 v["enabled"] = json!(s.is_some());
+                v["saved"] = json!(self.saved.has(&spec.id));
                 v["matched"] = json!(s.map(|s| s.matched.load(Ordering::Relaxed)).unwrap_or(0));
                 v["fired"] = json!(s.map(|s| s.fired.load(Ordering::Relaxed)).unwrap_or(0));
                 v["last_fired_ms"] = json!(
@@ -219,11 +315,12 @@ impl Detector {
             "rules": rules,
             "destinations": destinations,
             "sources": self.sources,
+            "problems": self.saved.problems(),
             "stats": {
-                "events": self.stats.events.load(Ordering::Relaxed),
-                "hits": self.stats.hits.load(Ordering::Relaxed),
-                "hits_dropped": self.stats.hits_dropped.load(Ordering::Relaxed),
-                "groups_dropped": self.stats.groups_dropped.load(Ordering::Relaxed),
+                "events": set.stats.events.load(Ordering::Relaxed),
+                "hits": set.stats.hits.load(Ordering::Relaxed),
+                "hits_dropped": set.stats.hits_dropped.load(Ordering::Relaxed),
+                "groups_dropped": set.stats.groups_dropped.load(Ordering::Relaxed),
             },
         })
     }
@@ -367,6 +464,22 @@ impl<S: Sink> Engine<S> {
             sink,
             windows,
         }
+    }
+
+    /// Switch to new rules. Partial counts are kept for rules that did not change.
+    pub fn reload(&mut self, rules: Arc<Vec<Rule>>, stats: Arc<Stats>) {
+        let json = |r: &Rule| serde_json::to_value(&r.spec).unwrap_or_default();
+        let windows = rules
+            .iter()
+            .map(|r| {
+                let i = self.rules.iter().position(|o| o.spec.id == r.spec.id)?;
+                (json(r) == json(&self.rules[i])).then(|| std::mem::take(&mut self.windows[i]))
+            })
+            .map(Option::unwrap_or_default)
+            .collect();
+        self.rules = rules;
+        self.stats = stats;
+        self.windows = windows;
     }
 
     pub fn handle(&mut self, h: Hit) {
@@ -584,6 +697,30 @@ mod tests {
             )],
             40
         );
+    }
+
+    #[test]
+    fn reload_keeps_counts_of_unchanged_rules() {
+        let (rules, mut eng, m) = setup();
+        let rows: Vec<_> = (0..15).map(|i| login(T0 + i, "alice", "185.220.101.7", false)).collect();
+        feed(&rules, &mut eng, &rows);
+        // Reload in another order, with one rule changed.
+        let mut next: Vec<Rule> = rules::load(None, None).unwrap().rules;
+        next.reverse();
+        let i = next.iter().position(|r| r.spec.id == "auth.bruteforce_success").unwrap();
+        let mut changed = next[i].spec.clone();
+        changed.threshold = 5;
+        next[i] = Rule::compile(changed).unwrap();
+        let set = RuleSet::new(next, None);
+        eng.reload(set.rules.clone(), set.stats.clone());
+        let mut rows: Vec<_> = (15..20).map(|i| login(T0 + i, "alice", "185.220.101.7", false)).collect();
+        rows.pop();
+        feed(&set.rules, &mut eng, &rows);
+        assert!(fired(&m, "auth.bruteforce").is_empty());
+        feed(&set.rules, &mut eng, &[login(T0 + 19, "alice", "185.220.101.7", false)]);
+        assert_eq!(fired(&m, "auth.bruteforce"), vec![20], "unchanged rule kept its window");
+        feed(&set.rules, &mut eng, &[login(T0 + 20, "alice", "185.220.101.7", true)]);
+        assert_eq!(fired(&m, "auth.bruteforce_success"), vec![6], "changed rule started over");
     }
 
     #[test]
