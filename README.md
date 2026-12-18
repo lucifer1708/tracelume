@@ -153,6 +153,7 @@ python -m venv .venv && .venv/bin/pip install opentelemetry-sdk opentelemetry-ex
 | `TRACELUME_AGENT_TRIAGE_DELAY` | `15s` | Wait after a finding opens before investigating, so its events are stored and the activity can develop |
 | `TRACELUME_AGENT_DAILY_BUDGET_USD` | `25` | Stop calling Claude for the rest of the UTC day once this is spent (list prices) |
 | `TRACELUME_AGENT_CONCURRENCY` / `_MAX_STEPS` | `2` / `16` | Parallel investigations; model calls per investigation or chat turn |
+| `TRACELUME_MCP_RATE_LIMIT` | `120` | MCP calls each API token may make per minute; see [MCP server](#mcp-server) |
 | `TRACELUME_ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | For a proxy or gateway |
 
 ## Search language (logs & traces)
@@ -301,6 +302,91 @@ in, each query Claude runs is shown, and conversations are kept for 90 days.
 - On a policy decline, the request is retried on the fallback model Anthropic
   recommends. If the API rejects these optional request features, the agent
   carries on without them.
+
+## MCP server
+
+Tracelume serves the [Model Context Protocol](https://modelcontextprotocol.io)
+at `/mcp`, so AI tools such as Claude Code, Cursor and Claude Desktop can
+query your telemetry and findings: "why did checkout fail at 14:03?", "show
+the open high findings for payments". It is part of the server, so there is
+nothing else to run, and it needs no `ANTHROPIC_API_KEY` (except for
+`start_investigation`).
+
+### Set up a client
+
+Create a *viewer* or *analyst* token under **Settings → API tokens**, then use
+your server's address in place of `http://localhost:5080`. Use `https` for a
+server on another machine, so the token isn't sent in the clear.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http tracelume http://localhost:5080/mcp --header "Authorization: Bearer tlm_..."
+```
+
+**Cursor**: in `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project (don't
+commit a token; `${env:TRACELUME_MCP_TOKEN}` reads it from the environment):
+
+```json
+{
+  "mcpServers": {
+    "tracelume": {
+      "url": "http://localhost:5080/mcp",
+      "headers": { "Authorization": "Bearer ${env:TRACELUME_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+**Claude Desktop** starts local MCP servers from `claude_desktop_config.json`
+(Settings → Developer → Edit Config). The
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridge, which needs
+Node, connects it to Tracelume:
+
+```json
+{
+  "mcpServers": {
+    "tracelume": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://localhost:5080/mcp", "--header", "Authorization:${AUTH_HEADER}", "--no-oauth"],
+      "env": { "AUTH_HEADER": "Bearer tlm_..." }
+    }
+  }
+}
+```
+
+In the desktop app, Server ▸ Copy MCP Config for This Server copies a config
+with the server's address and a placeholder for the token.
+
+### What it offers
+
+| Role | Tools |
+|---|---|
+| viewer | `search_logs`, `aggregate_logs`, `log_timeline`, `search_traces`, `get_trace`, `service_metrics`, `list_metrics`, `metrics_query`, `list_findings`, `get_finding`, `list_incidents`, `get_incident`, `get_triage` |
+| analyst, admin | also `run_sql`, `start_investigation`, `set_finding_status`, `request_response_action` |
+
+- **Resources:** the search language, the security event schema, and the
+  organization's streams, services and log fields.
+- **Prompts:** `investigate_finding` and `summarize_errors` (the last hour of
+  errors for a service).
+
+### Limits and safety
+
+- Only API tokens are accepted, not browser sessions. A token sees its own
+  organization, and its role is checked on every call.
+- `request_response_action` only files a request. It runs after an admin
+  approves it, like any other [response action](#access-organizations-and-response-actions),
+  and is offered only when actions are configured.
+- Results are cut to about 24 kB. Each token may make
+  `TRACELUME_MCP_RATE_LIMIT` calls per minute.
+- Every tool call and data read is in the audit log (`mcp.call`, `mcp.read`)
+  with the token's name, the tool, its arguments and the outcome. Once a token
+  is over its rate limit, only the first refused call is recorded.
+- Log text can be written by attackers. Results are marked as data, not
+  instructions, but that doesn't make a client immune to prompt injection.
+  Prefer viewer tokens, and review what a client wants to do before approving
+  it.
+- The client sends what it reads to its own AI provider.
 
 ## Patterns, anomalies and hunts
 
@@ -452,7 +538,9 @@ server side, and the app does not bundle a server or ClickHouse.
   saved to `servers.json` in the app's config folder.
 - **Sign-in:** you sign in on the server's page, with a password or SSO,
   exactly as in a browser. The app never sees your password.
-- **Menus:** Server ▸ Switch Server… (⇧⌘S), Reload, Open in Browser; Go ▸
+- **Menus:** Server ▸ Switch Server… (⇧⌘S), Reload, Open in Browser, Copy MCP
+  Config for This Server (for [AI tools](#mcp-server); it never includes a
+  token); Go ▸
   Findings, Incidents, Actions, Logs, Traces, Ask (⌘1–⌘6), Back, Forward.
   The app reopens the last server on start (you can turn this off), and
   remembers the window's size and position.
@@ -551,6 +639,7 @@ analyst or admin role, as described above.
 | GET | `/api/actions/catalog?finding=` | actions (all, or those that apply to a finding) |
 | GET · POST | `/api/actions` | `?status=&finding=` list · `{finding_id, action_id, reason}` request |
 | POST | `/api/actions/{id}/approve` · `/reject` | `{note}`; runs the action once enough admins approve |
+| POST | `/mcp` | [MCP](#mcp-server) over Streamable HTTP; API tokens only |
 
 ## Layout
 
@@ -562,6 +651,7 @@ core/tracelume-server/   Rust server: ingest, batcher, ClickHouse client, schema
   src/auth.rs        users, orgs, roles, sessions, API tokens, audit log; access.rs: request auth
   src/sso.rs         OpenID Connect sign-in;  tenant.rs: per-org components and SQL users
   src/respond.rs     approval-gated response actions
+  src/mcp/           MCP endpoint: tools by role, resources, prompts, rate limits
   rules/default.yaml built-in detection rules
 ui/                  React + Vite + TypeScript UI
 desktop/             Tauri desktop app: connect page (desktop/src) and native shell (desktop/src-tauri)

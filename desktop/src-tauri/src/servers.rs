@@ -194,9 +194,34 @@ fn root_cause(e: &(dyn std::error::Error + 'static)) -> String {
     cur.to_string()
 }
 
+/// Config for AI tools that read an `mcpServers` list (Claude Code's
+/// `.mcp.json`, Cursor's `mcp.json`), with a placeholder for the API token.
+pub fn mcp_config(server: &Server) -> String {
+    let v = serde_json::json!({
+        "mcpServers": {
+            "tracelume": {
+                "type": "http",
+                "url": format!("{}/mcp", server.url),
+                "headers": { "Authorization": "Bearer YOUR_API_TOKEN" }
+            }
+        }
+    });
+    serde_json::to_string_pretty(&v).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_config_points_at_the_server() {
+        let mut s = Store::default();
+        let server = s.add("Prod", "https://obs.example.com/tl/").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&mcp_config(&server)).unwrap();
+        let t = &v["mcpServers"]["tracelume"];
+        assert_eq!(t["url"], "https://obs.example.com/tl/mcp");
+        assert_eq!(t["headers"]["Authorization"], "Bearer YOUR_API_TOKEN");
+    }
 
     #[test]
     fn normalizes_addresses() {

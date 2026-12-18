@@ -652,6 +652,11 @@ impl Agent {
     // ------------------------------------------------------------ triage
 
     /// Let triage propose the org's response actions.
+    /// The read-only investigation tools, for callers other than the agent.
+    pub fn tools(&self) -> &Tools {
+        &self.tools
+    }
+
     pub fn offer_actions(&self, r: Arc<crate::respond::Responder>) {
         let _ = self.actions.set(r);
     }

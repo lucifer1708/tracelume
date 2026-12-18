@@ -253,7 +253,7 @@ fn s<'a>(input: &'a Value, k: &str) -> &'a str {
     input[k].as_str().unwrap_or_default()
 }
 
-fn iso(ms: i64) -> String {
+pub fn iso(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
         .unwrap_or_default()
@@ -271,7 +271,7 @@ fn truncate(s: &str, n: usize) -> String {
 }
 
 /// Serialise a result, cutting it down if it is too large for the context.
-fn finish(v: Value) -> String {
+pub fn finish(v: Value) -> String {
     let out = serde_json::to_string(&v).unwrap_or_default();
     if out.len() <= MAX_RESULT {
         return out;

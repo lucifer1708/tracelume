@@ -58,6 +58,10 @@ cd desktop && npm ci && npm run build
 cd desktop/src-tauri && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
 ```
 
+The MCP endpoint also has an end-to-end test, which needs a running server with
+data from the example shop. CI doesn't run it; run it when you change
+`src/mcp/`. See [core/tracelume-server/tests/mcp.rs](core/tracelume-server/tests/mcp.rs).
+
 ## Pull requests
 
 - Keep each pull request to one change, with a description of what it does and
