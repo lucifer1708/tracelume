@@ -230,7 +230,7 @@ async fn stream_stats(s: Ctx, Path((kind, name)): Path<(String, String)>) -> R {
 // ---------------- logs ----------------
 
 #[derive(Deserialize, Clone)]
-struct LogSearch {
+pub struct LogSearch {
     stream: Option<String>,
     #[serde(default)]
     q: String,
@@ -291,7 +291,7 @@ async fn logs_histogram(s: Ctx, Json(b): Json<LogSearch>) -> R {
     Ok(Json(json!({ "step_s": step, "buckets": r.rows })))
 }
 
-async fn logs_fields(s: Ctx, Json(b): Json<LogSearch>) -> R {
+pub async fn logs_fields(s: Ctx, Json(b): Json<LogSearch>) -> R {
     let (w, p) = log_where(&s.org, &b)?;
     let keys = format!(
         "SELECT k AS key, count() AS c FROM (SELECT arrayJoin(mapKeys(attributes)) AS k FROM logs WHERE {w} LIMIT 50000) \
@@ -359,11 +359,11 @@ async fn logs_tail(
 // ---------------- metrics ----------------
 
 #[derive(Deserialize)]
-struct NamesQ {
+pub struct NamesQ {
     stream: Option<String>,
 }
 
-async fn metric_names(s: Ctx, Query(q): Query<NamesQ>) -> R {
+pub async fn metric_names(s: Ctx, Query(q): Query<NamesQ>) -> R {
     let p = vec![
         ("org".into(), s.org.clone()),
         (
@@ -387,7 +387,7 @@ async fn metric_names(s: Ctx, Query(q): Query<NamesQ>) -> R {
 }
 
 #[derive(Deserialize)]
-struct MetricQ {
+pub struct MetricQ {
     stream: Option<String>,
     name: String,
     /// avg | sum | min | max | count | p50 | p90 | p95 | p99 | rate
@@ -407,7 +407,7 @@ fn default_agg() -> String {
     "avg".into()
 }
 
-async fn metrics_query(s: Ctx, Json(b): Json<MetricQ>) -> R {
+pub async fn metrics_query(s: Ctx, Json(b): Json<MetricQ>) -> R {
     let (start, end) = b.range.resolve();
     let step = b
         .step_s
@@ -599,7 +599,7 @@ async fn trace_get(s: Ctx, Path(trace_id): Path<String>) -> R {
 }
 
 #[derive(Deserialize)]
-struct ServicesQ {
+pub struct ServicesQ {
     stream: Option<String>,
     // Not flattened: serde_urlencoded can't parse numbers through `flatten`.
     start: Option<i64>,
@@ -607,7 +607,7 @@ struct ServicesQ {
 }
 
 /// RED metrics per service from server/consumer/root spans.
-async fn services(s: Ctx, Query(q): Query<ServicesQ>) -> R {
+pub async fn services(s: Ctx, Query(q): Query<ServicesQ>) -> R {
     let (start, end) = TimeRange {
         start: q.start,
         end: q.end,
@@ -690,12 +690,12 @@ async fn finding_get(s: Ctx, Path(id): Path<String>) -> R {
 }
 
 #[derive(Deserialize)]
-struct StatusReq {
+pub struct StatusReq {
     status: String,
     note: Option<String>,
 }
 
-async fn finding_status(s: Ctx, Path(id): Path<String>, Json(b): Json<StatusReq>) -> R {
+pub async fn finding_status(s: Ctx, Path(id): Path<String>, Json(b): Json<StatusReq>) -> R {
     s.need(Role::Analyst)?;
     s.audit("finding.status", &id, json!({ "status": b.status, "note": b.note })).await;
     match s.detect.findings.set_status(&id, &b.status, b.note).await? {
@@ -734,12 +734,12 @@ async fn triage_get(s: Ctx, Path(id): Path<String>) -> Json<Value> {
 }
 
 #[derive(Deserialize, Default)]
-struct TriageReq {
+pub struct TriageReq {
     #[serde(default)]
     force: bool,
 }
 
-async fn triage_run(s: Ctx, Path(id): Path<String>, body: Option<Json<TriageReq>>) -> R {
+pub async fn triage_run(s: Ctx, Path(id): Path<String>, body: Option<Json<TriageReq>>) -> R {
     s.need(Role::Analyst)?;
     if s.detect.findings.get(&id).await?.is_none() {
         return Err(ApiError(StatusCode::NOT_FOUND, "finding not found".into()));
@@ -761,7 +761,7 @@ async fn incidents_list(s: Ctx, Query(q): Query<IncidentsQ>) -> Json<Value> {
     Json(json!({ "incidents": s.agent.incidents(q.status.as_deref()) }))
 }
 
-async fn incident_get(s: Ctx, Path(id): Path<String>) -> R {
+pub async fn incident_get(s: Ctx, Path(id): Path<String>) -> R {
     let inc = s
         .agent
         .incident(&id)

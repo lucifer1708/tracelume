@@ -9,6 +9,7 @@ mod account_api;
 mod auth;
 mod ingest;
 mod insight;
+mod mcp;
 mod query_lang;
 mod respond;
 mod schema;
@@ -210,6 +211,7 @@ async fn main() -> Result<()> {
         .merge(account_api::router())
         .merge(sso::router())
         .merge(respond::router())
+        .merge(mcp::router(&state)?)
         .fallback(ui::serve)
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());

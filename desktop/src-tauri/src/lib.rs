@@ -20,6 +20,8 @@ use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     webview::NewWindowResponse,
 };
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 const MAIN: &str = "main";
@@ -220,6 +222,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "switch", "Switch Server…", true, Some("CmdOrCtrl+Shift+S"))?,
             &MenuItem::with_id(app, "reload", "Reload", true, Some("CmdOrCtrl+R"))?,
             &MenuItem::with_id(app, "browser", "Open in Browser", true, Some("CmdOrCtrl+Shift+B"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "copy-mcp", "Copy MCP Config for This Server", true, None::<&str>)?,
         ],
     )?;
     let go = Submenu::with_id(app, "go", "Go", true)?;
@@ -242,6 +246,16 @@ pub fn show_window(app: &AppHandle) {
     }
 }
 
+/// Put a client config for the server's MCP endpoint on the clipboard. It has
+/// a placeholder instead of a token: the alerts token stays in the keychain.
+fn copy_mcp_config(app: &AppHandle, server: &Server) {
+    let (title, body) = match app.clipboard().write_text(servers::mcp_config(server)) {
+        Ok(()) => ("MCP config copied", "Replace YOUR_API_TOKEN with a viewer or analyst token from Settings ▸ API tokens.".to_string()),
+        Err(e) => ("Could not copy the MCP config", e.to_string()),
+    };
+    app.notification().builder().title(title).body(body).show().ok();
+}
+
 pub fn on_menu(app: &AppHandle, id: &str) {
     let current = app.state::<AppState>().current();
     match id {
@@ -260,6 +274,10 @@ pub fn on_menu(app: &AppHandle, id: &str) {
                 app.opener().open_url(url.as_str(), None::<&str>).ok();
             }
         }
+        "copy-mcp" => match current {
+            Some(server) => copy_mcp_config(app, &server),
+            None => show_window(app),
+        },
         "go-back" | "go-forward" => {
             if let Ok(w) = main_window(app) {
                 let js = if id == "go-back" { "history.back()" } else { "history.forward()" };
@@ -281,6 +299,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {

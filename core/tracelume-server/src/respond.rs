@@ -510,14 +510,14 @@ async fn list(s: Ctx, Query(q): Query<ListQ>) -> Json<Value> {
 }
 
 #[derive(Deserialize)]
-struct RequestB {
+pub struct RequestB {
     finding_id: String,
     action_id: String,
     #[serde(default)]
     reason: String,
 }
 
-async fn request(s: Ctx, Json(b): Json<RequestB>) -> Result<Json<Value>, ApiError> {
+pub async fn request(s: Ctx, Json(b): Json<RequestB>) -> Result<Json<Value>, ApiError> {
     s.need(Role::Analyst)?;
     if b.reason.trim().is_empty() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "say why the action is needed".into()));

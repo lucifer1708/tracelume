@@ -12,7 +12,8 @@ struct Assets;
 
 pub async fn serve(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
-    if path.starts_with("api/") || path.starts_with("v1/") {
+    // MCP clients look for OAuth metadata under .well-known; a page there would confuse them.
+    if ["api/", "v1/", ".well-known/"].iter().any(|p| path.starts_with(p)) {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     }
     let (file, name) = match Assets::get(path) {
