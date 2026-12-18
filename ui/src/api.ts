@@ -237,6 +237,7 @@ export type ChatEvent =
   | { type: "progress"; text: string }
   | { type: "tool_call"; id: string; name: string; input: Record<string, unknown> }
   | { type: "tool_result"; id: string; name: string; ok: boolean; preview: string }
+  | { type: "rule"; yaml: string; summary: string }
   | { type: "done"; stop_reason: string; usage: Usage }
   | { type: "error"; message: string };
 
@@ -258,6 +259,41 @@ export interface RuleInfo {
   matched: number;
   fired: number;
   last_fired_ms: number | null;
+  /** Saved in this organization, rather than read from a file. */
+  saved: boolean;
+}
+
+/** The result of testing a rule on stored data. */
+export interface RuleTest {
+  id: string;
+  status: "running" | "done" | "cancelled" | "error";
+  error: string;
+  rule_id: string;
+  range: [number, number];
+  covered: [number, number];
+  limited: string;
+  total: number;
+  scanned: number;
+  matches: number;
+  findings_total: number;
+  per_day: number;
+  noise: "quiet" | "moderate" | "noisy" | "very_noisy";
+  step_ms: number;
+  buckets: { t: number; matches: number; findings: number }[];
+  findings: Finding[];
+  samples: Finding["samples"];
+  took_ms: number;
+}
+
+export interface SigmaItem {
+  file: string;
+  title: string;
+  sigma_id: string;
+  state: "converted" | "partial" | "skipped";
+  notes: string[];
+  rule_id?: string;
+  yaml?: string;
+  exists?: boolean;
 }
 
 export interface DestinationInfo {
@@ -486,8 +522,20 @@ export const api = {
       rules: RuleInfo[];
       destinations: DestinationInfo[];
       sources: string[];
+      problems: string[];
       stats: { events: number; hits: number; hits_dropped: number; groups_dropped: number };
     }>("GET", "/api/rules"),
+  rule: (id: string) => req<{ id: string; yaml: string; saved: boolean }>("GET", `/api/rules/${encodeURIComponent(id)}`),
+  validateRule: (yaml: string) =>
+    req<{ valid: boolean; error?: string; rule?: { id: string; name: string; enabled: boolean } }>("POST", "/api/rules/validate", { yaml }),
+  saveRule: (id: string, b: { yaml?: string; enabled?: boolean }) =>
+    req<{ id: string; yaml: string; enabled: boolean }>("PUT", `/api/rules/${encodeURIComponent(id)}`, b),
+  deleteRule: (id: string) => req<{ ok: boolean }>("DELETE", `/api/rules/${encodeURIComponent(id)}`),
+  startRuleTest: (b: { yaml: string } & Range) => req<RuleTest>("POST", "/api/rules/test", b),
+  ruleTest: (id: string) => req<RuleTest>("GET", `/api/rules/test/${id}`),
+  cancelRuleTest: (id: string) => req<{ ok: boolean }>("DELETE", `/api/rules/test/${id}`),
+  importSigma: (b: { files: { name: string; content: string }[]; save: boolean; enabled?: boolean; only?: string[] }) =>
+    req<{ items: SigmaItem[]; saved: number }>("POST", "/api/rules/import-sigma", b),
   testAlert: (destination: string) => req<{ ok: boolean }>("POST", "/api/alerts/test", { destination }),
 
   agentStatus: () => req<AgentStatus>("GET", "/api/agent/status"),
@@ -528,16 +576,18 @@ export const api = {
 };
 
 /** Send a chat message; `on` receives each streamed event. Resolves when the turn ends. */
-export async function chat(
-  message: string,
-  conversationId: string | null,
-  on: (e: ChatEvent) => void,
-  signal?: AbortSignal,
-): Promise<void> {
-  const r = await fetch("/api/agent/chat", {
+export const chat = (message: string, conversationId: string | null, on: (e: ChatEvent) => void, signal?: AbortSignal) =>
+  stream("/api/agent/chat", { message, conversation_id: conversationId }, on, signal);
+
+/** Have the AI agent draft a rule, or change the given one. Aborting stops the agent. */
+export const draftRule = (description: string, yaml: string | undefined, on: (e: ChatEvent) => void, signal?: AbortSignal) =>
+  stream("/api/rules/draft", { description, yaml }, on, signal);
+
+async function stream(path: string, body: unknown, on: (e: ChatEvent) => void, signal?: AbortSignal): Promise<void> {
+  const r = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ message, conversation_id: conversationId }),
+    body: JSON.stringify(body),
     signal,
   });
   if (!r.ok || !r.body) throw new ApiError((await r.text()) || r.statusText);

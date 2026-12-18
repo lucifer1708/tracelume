@@ -1,0 +1,110 @@
+id: sigma.ada3bc4f-f0fd-42b9-ba91-e105e8af7342
+name: Server Side Template Injection Strings
+description: |-
+  Detects SSTI attempts sent via GET requests in access logs
+
+  Known false positives: User searches in search boxes of the respective website; Internal vulnerability scanners can cause some serious FPs when used, if you experience a lot of FPs due to this think of adding more filters such as "User Agent" strings and more response codes
+
+  Sigma rule by Nasreddine Bencherchali (Nextron Systems) (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: high
+category: stealth
+mitre:
+- T1221
+match:
+  http.request.method|http.method:
+    eq: GET
+    nocase: true
+where:
+  all:
+  - any:
+    - any:
+      - match:
+          url.path_and_query:
+            contains:
+            - ={{
+            - =${
+            - =<%=
+            - =@(
+      - match:
+          url.path_and_query:
+            contains:
+            - =%7B%7B
+            - =$%7B
+            - =%3C%25=
+            - freemarker.template.utility.Execute
+            - .getClass().forName('javax.script.ScriptEngineManager')
+            - T(org.apache.commons.io.IOUtils)
+            nocase: true
+    - any:
+      - match:
+          user_agent.original:
+            contains:
+            - ={{
+            - =${
+            - =<%=
+            - =@(
+      - match:
+          user_agent.original:
+            contains:
+            - =%7B%7B
+            - =$%7B
+            - =%3C%25=
+            - freemarker.template.utility.Execute
+            - .getClass().forName('javax.script.ScriptEngineManager')
+            - T(org.apache.commons.io.IOUtils)
+            nocase: true
+    - any:
+      - match:
+          http.request.header.referer:
+            contains:
+            - ={{
+            - =${
+            - =<%=
+            - =@(
+      - match:
+          http.request.header.referer:
+            contains:
+            - =%7B%7B
+            - =$%7B
+            - =%3C%25=
+            - freemarker.template.utility.Execute
+            - .getClass().forName('javax.script.ScriptEngineManager')
+            - T(org.apache.commons.io.IOUtils)
+            nocase: true
+    - any:
+      - match:
+          body:
+            contains:
+            - ={{
+            - =${
+            - =<%=
+            - =@(
+      - match:
+          body:
+            contains:
+            - =%7B%7B
+            - =$%7B
+            - =%3C%25=
+            - freemarker.template.utility.Execute
+            - .getClass().forName('javax.script.ScriptEngineManager')
+            - T(org.apache.commons.io.IOUtils)
+            nocase: true
+  - not:
+      match:
+        http.response.status_code|http.status_code: 404
+group_by:
+- client.address|source.ip
+window: 5m
+title: Server Side Template Injection Strings ({client.address|source.ip})
+origin:
+  type: sigma
+  id: ada3bc4f-f0fd-42b9-ba91-e105e8af7342
+  version: 2022-06-14
+  status: test
+  author: Nasreddine Bencherchali (Nextron Systems)
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: web_ssti_in_access_logs.yml
+  references:
+  - https://book.hacktricks.xyz/pentesting-web/ssti-server-side-template-injection
+  - https://web.archive.org/web/20251112054341/https://github.com/payloadbox/ssti-payloads

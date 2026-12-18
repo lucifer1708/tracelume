@@ -1,0 +1,44 @@
+id: sigma.2ea44a60-cfda-11ea-87d0-0242ac130003
+name: Webshell ReGeorg Detection Via Web Logs
+description: |-
+  Certain strings in the uri_query field when combined with null referer and null user agent can indicate activity associated with the webshell ReGeorg.
+
+  Known false positives: Web applications that use the same URL parameters as ReGeorg
+
+  Sigma rule by Cian Heasley (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: high
+category: persistence
+mitre:
+- T1505.003
+match:
+  http.request.header.referer:
+    exists: false
+  http.request.method|http.method:
+    eq: POST
+    nocase: true
+  url.path_and_query:
+    contains:
+    - cmd=read
+    - connect&target
+    - cmd=connect
+    - cmd=disconnect
+    - cmd=forward
+    nocase: true
+  user_agent.original|http.user_agent:
+    exists: false
+group_by:
+- client.address|source.ip
+window: 5m
+title: Webshell ReGeorg Detection Via Web Logs ({client.address|source.ip})
+origin:
+  type: sigma
+  id: 2ea44a60-cfda-11ea-87d0-0242ac130003
+  version: 2023-01-02
+  status: test
+  author: Cian Heasley
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: web_webshell_regeorg.yml
+  references:
+  - https://community.rsa.com/community/products/netwitness/blog/2019/02/19/web-shells-and-netwitness-part-3
+  - https://github.com/sensepost/reGeorg

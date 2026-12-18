@@ -1,0 +1,36 @@
+id: sigma.85254a62-22be-4239-b79c-2ec17e566c37
+name: F5 BIG-IP iControl Rest API Command Execution - Webserver
+description: |-
+  Detects POST requests to the F5 BIG-IP iControl Rest API "bash" endpoint, which allows the execution of commands on the BIG-IP
+
+  Known false positives: Legitimate usage of the BIG IP REST API to execute command for administration purposes
+
+  Sigma rule by Nasreddine Bencherchali (Nextron Systems), Thurein Oo (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: medium
+category: execution
+mitre:
+- T1190
+match:
+  http.request.method|http.method:
+    eq: POST
+    nocase: true
+  url.path_and_query:
+    endswith: /mgmt/tm/util/bash
+    nocase: true
+group_by:
+- client.address|source.ip
+window: 5m
+title: F5 BIG-IP iControl Rest API Command Execution - Webserver ({client.address|source.ip})
+origin:
+  type: sigma
+  id: 85254a62-22be-4239-b79c-2ec17e566c37
+  version: 2023-11-08
+  status: test
+  author: Nasreddine Bencherchali (Nextron Systems), Thurein Oo
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: web_f5_tm_utility_bash_api_request.yml
+  references:
+  - https://f5-sdk.readthedocs.io/en/latest/apidoc/f5.bigip.tm.util.html#module-f5.bigip.tm.util.bash
+  - https://community.f5.com/t5/technical-forum/icontrolrest-11-5-execute-bash-command/td-p/203029
+  - https://community.f5.com/t5/technical-forum/running-bash-commands-via-rest-api/td-p/272516

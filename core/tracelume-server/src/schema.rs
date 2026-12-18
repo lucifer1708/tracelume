@@ -202,6 +202,16 @@ const TABLES: &[&str] = &[
     ) ENGINE = ReplacingMergeTree(updated_at)
     ORDER BY (org, id)
     TTL toDateTime(updated_at) + INTERVAL 400 DAY"#,
+    // Detection rules saved from the UI or API; the newest row wins.
+    r#"CREATE TABLE IF NOT EXISTS detection_rules (
+        org LowCardinality(String),
+        id String,
+        yaml String CODEC(ZSTD(3)),
+        updated_by String,
+        deleted UInt8,
+        updated_at DateTime64(6, 'UTC')
+    ) ENGINE = ReplacingMergeTree(updated_at)
+    ORDER BY (org, id)"#,
 ];
 
 /// Tables whose rows move to cheaper storage as they age.

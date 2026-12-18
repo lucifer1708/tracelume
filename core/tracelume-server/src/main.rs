@@ -2,6 +2,7 @@ mod agent;
 mod api;
 mod batcher;
 mod ch;
+mod cli;
 mod convert;
 mod detect;
 mod access;
@@ -11,6 +12,7 @@ mod ingest;
 mod insight;
 mod query_lang;
 mod respond;
+mod rules_api;
 mod schema;
 mod sso;
 mod streams;
@@ -103,6 +105,10 @@ pub struct AppState {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "rules") {
+        return cli::rules(&args[1..]);
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -210,6 +216,7 @@ async fn main() -> Result<()> {
         .merge(account_api::router())
         .merge(sso::router())
         .merge(respond::router())
+        .merge(rules_api::router())
         .fallback(ui::serve)
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());

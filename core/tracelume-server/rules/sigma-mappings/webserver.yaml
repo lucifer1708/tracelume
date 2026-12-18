@@ -1,0 +1,36 @@
+# How Sigma rules for web server logs map to the attributes Tracelume expects.
+# Copy this file to TRACELUME_RULES_DIR/sigma-mappings/ to change it: your
+# mappings are tried before the built-in ones.
+mappings:
+  - name: webserver
+    # The mapping applies when every key of one of these sets is in the rule.
+    logsources:
+      - {category: webserver}
+    # stream: nginx            # only match this stream
+    # Added to every converted rule, so it only looks at request logs.
+    match:
+      http.request.method|http.method: {exists: true}
+    # One finding per client, unless the Sigma rule says otherwise.
+    group_by: [client.address|source.ip]
+    # Where rules that search for bare strings look.
+    keywords: [url.path_and_query, user_agent.original, http.request.header.referer, body]
+    fields:
+      cs-method: http.request.method|http.method
+      # SigmaHQ rules put paths in cs-uri-query too, so it is the whole request
+      # target. url.path_and_query is computed from url.path and url.query.
+      cs-uri-query: url.path_and_query
+      cs-uri: url.path_and_query
+      c-uri: url.path_and_query
+      c-uri-query: url.query
+      cs-uri-stem: url.path
+      sc-status: http.response.status_code|http.status_code
+      c-ip: client.address|source.ip
+      clientip: client.address|source.ip
+      client_ip: client.address|source.ip
+      src_ip: client.address|source.ip
+      cs-user-agent: user_agent.original|http.user_agent
+      c-useragent: user_agent.original|http.user_agent
+      cs-referer: http.request.header.referer
+      cs-referrer: http.request.header.referer
+      cs-cookie: http.request.header.cookie
+      cs-host: http.request.header.host|server.address

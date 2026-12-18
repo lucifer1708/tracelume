@@ -1,0 +1,43 @@
+id: sigma.7cb02516-6d95-4ffc-8eee-162075e111ac
+name: Successful IIS Shortname Fuzzing Scan
+description: |-
+  When IIS uses an old .Net Framework it's possible to enumerate folders with the symbol "~"
+
+  Sigma rule by frack113 (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: medium
+category: initial-access
+mitre:
+- T1190
+match:
+  http.request.method|http.method:
+    in:
+    - GET
+    - OPTIONS
+    nocase: true
+  http.response.status_code|http.status_code:
+  - 200
+  - 301
+  url.path_and_query:
+    contains: ~1
+where:
+  match:
+    url.path_and_query:
+      endswith: a.aspx
+      nocase: true
+group_by:
+- client.address|source.ip
+window: 5m
+title: Successful IIS Shortname Fuzzing Scan ({client.address|source.ip})
+origin:
+  type: sigma
+  id: 7cb02516-6d95-4ffc-8eee-162075e111ac
+  version: 2023-01-02
+  status: test
+  author: frack113
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: web_iis_tilt_shortname_scan.yml
+  references:
+  - https://github.com/projectdiscovery/nuclei-templates/blob/9d2889356eebba661c8407038e430759dfd4ec31/fuzzing/iis-shortname.yaml
+  - https://www.exploit-db.com/exploits/19525
+  - https://github.com/lijiejie/IIS_shortname_Scanner

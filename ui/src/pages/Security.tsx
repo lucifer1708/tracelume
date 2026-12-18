@@ -4,7 +4,7 @@ import { api, type Finding, type FindingStatus, type RuleInfo, type Severity } f
 import { AttrTable, Empty, ErrorNote } from "../components/controls";
 import { fmtNum, fmtTime, PRESETS, useAsync, usePref } from "../util";
 import { TriageCard, TriageTag } from "./Agent";
-import { FindingActions } from "./Account";
+import { FindingActions, useCan } from "./Account";
 import { SeriesChart } from "./Insights";
 import type { SeriesSample } from "../api";
 
@@ -332,7 +332,20 @@ function logic(r: RuleInfo) {
 
 export function Rules() {
   const tick = useTick(10_000);
-  const { data, error } = useAsync(() => api.rules(), [tick]);
+  const { data, error, reload } = useAsync(() => api.rules(), [tick]);
+  const isAdmin = useCan("admin");
+  const [toggling, setToggling] = useState("");
+  const [toggleErr, setToggleErr] = useState<string | null>(null);
+
+  const toggle = (r: RuleInfo) => {
+    setToggling(r.id);
+    setToggleErr(null);
+    api
+      .saveRule(r.id, { enabled: !r.enabled })
+      .then(reload)
+      .catch((e: Error) => setToggleErr(e.message))
+      .finally(() => setToggling(""));
+  };
   const [testMsg, setTestMsg] = useState<Record<string, string>>({});
 
   const test = (name: string) => {
@@ -354,8 +367,16 @@ export function Rules() {
             {" · "}loaded from {data.sources.join(", ")}
           </span>
         )}
+        <span className="grow" />
+        <Link className="btn" to="/rules/import">
+          Import Sigma rules
+        </Link>
+        <Link className="primary" to="/rules/lab">
+          New rule
+        </Link>
       </header>
-      <ErrorNote error={error} />
+      <ErrorNote error={error ?? toggleErr} />
+      {data && data.problems.length > 0 && <ErrorNote error={`Saved rules that could not be loaded:\n${data.problems.join("\n")}`} />}
       <section className="panel flush">
         <div className="scroll-x tall">
           <table className="grid">
@@ -368,15 +389,17 @@ export function Rules() {
                 <th className="num">Matches</th>
                 <th className="num">Fired</th>
                 <th>Last fired</th>
+                <th>On</th>
               </tr>
             </thead>
             <tbody>
               {(data?.rules ?? []).map((r) => (
                 <tr key={r.id} className={r.enabled ? "" : "disabled"}>
                   <td title={r.description}>
-                    <div>{r.name}</div>
+                    <Link to={`/rules/lab?rule=${encodeURIComponent(r.id)}`}>{r.name}</Link>
                     <div className="mono muted">
                       {r.id}
+                      {r.saved && " · saved here"}
                       {!r.enabled && " · disabled"}
                     </div>
                   </td>
@@ -390,6 +413,15 @@ export function Rules() {
                     {r.fired > 0 ? <Link to={`/findings?rule=${r.id}`}>{fmtNum(r.fired, 0)}</Link> : 0}
                   </td>
                   <td className="muted nowrap">{r.last_fired_ms ? ago(r.last_fired_ms) : "–"}</td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={r.enabled}
+                      disabled={!isAdmin || toggling === r.id}
+                      onChange={() => toggle(r)}
+                      aria-label={`${r.name} on`}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>

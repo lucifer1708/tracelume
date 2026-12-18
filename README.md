@@ -142,6 +142,8 @@ python -m venv .venv && .venv/bin/pip install opentelemetry-sdk opentelemetry-ex
 | `TRACELUME_DEFAULT_RETENTION_DAYS` | `30` | For newly created streams |
 | `TRACELUME_DATA_DIR` | `./data` | Disk spool |
 | `TRACELUME_RULES_DIR` | unset | Extra rule files (`*.yaml`), see [Detection](#detection) |
+| `TRACELUME_RULE_TEST_MAX_ROWS` | `5000000` | Most stored events one rule test may read; the newest are used |
+| `TRACELUME_RULE_TEST_MAX_SECONDS` | `120` | Longest a rule test may run |
 | `TRACELUME_PUBLIC_URL` | unset | Base URL, e.g. `https://tracelume.example.com`: links in alerts, the single-sign-on redirect URI, and Secure cookies when `https` |
 | `TRACELUME_SLACK_WEBHOOK_URL` | unset | Quick setup: send findings to a Slack incoming webhook |
 | `TRACELUME_ALERT_WEBHOOK_URL` | unset | Quick setup: POST findings as JSON to this URL |
@@ -252,6 +254,47 @@ How findings work:
   but partial counts toward a threshold are lost on restart.
 - Invalid rule files stop the server at startup with an error naming the
   rule, so a typo can't silently disable detection.
+
+### Rule lab
+
+**Rules ▸ New rule** opens an editor that checks a rule as you type and tests
+it on stored logs or spans. A test replays a time range through the same engine
+as live detection and shows the findings it would have opened, when, sample
+events, and findings per day. Tests never open findings or send alerts.
+Analysts can test rules; admins can save them, turned on or off. Saved rules
+belong to one organization and apply at once, and one with the id of a rule
+file replaces it there. Rule files are still read only at startup.
+
+With the AI agent on, describe what to detect and Claude drafts a rule, tests
+it and refines it. It can't save rules or turn them on.
+
+Conditions also take `startswith`, `endswith`, `cidr` and `nocase: true`, and
+`contains` accepts a list. `where` nests groups of `match`, `all`, `any` and
+`not`. `url.path_and_query` is computed from the path and the query.
+
+| API | |
+|---|---|
+| `POST /api/rules/validate` | Check rule YAML |
+| `POST /api/rules/test`, `GET`/`DELETE /api/rules/test/{id}` | Start, read or cancel a test (`{yaml, start, end}`, times in epoch ms) |
+| `POST /api/rules/draft` | AI draft, as server-sent events |
+| `POST /api/rules/import-sigma` | Convert Sigma files; `save: true` stores them |
+| `GET`/`PUT`/`DELETE /api/rules/{id}` | Read, save or delete a rule |
+
+### Sigma rules
+
+Import [Sigma](https://github.com/SigmaHQ/sigma) rules under **Rules ▸ Import
+Sigma rules**, or write them to a rule file:
+
+```bash
+tracelume-server rules import-sigma path/to/rules --dry-run   # only the report
+tracelume-server rules import-sigma path/to/rules             # into TRACELUME_RULES_DIR
+```
+
+The report lists what was converted, partly converted or skipped, and why.
+Imported rules are off unless you say otherwise, and keep the Sigma id, version,
+author and license. Mappings for web server and authentication logs are built
+in; add others as YAML files in `TRACELUME_RULES_DIR/sigma-mappings/`, in the
+format of [the built-in ones](core/tracelume-server/rules/sigma-mappings).
 
 ## AI agent
 

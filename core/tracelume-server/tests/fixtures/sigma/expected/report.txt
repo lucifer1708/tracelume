@@ -1,0 +1,25 @@
+Converted: 15
+  generic_brute_force.yml: Brute Force
+      count(category) counts events
+  lnx_auth_susp_failed_logons_single_source.yml: Failed Logins with Different Accounts from Single Source - Linux
+  lnx_sshd_exploit_cve_2023_2283_libssh_authentication_bypass.yml: Potential CVE-2023-2283 Exploitation
+  lnx_sshd_susp_ssh.yml: Suspicious OpenSSH Daemon Error
+  web_f5_tm_utility_bash_api_request.yml: F5 BIG-IP iControl Rest API Command Execution - Webserver
+  web_iis_tilt_shortname_scan.yml: Successful IIS Shortname Fuzzing Scan
+  web_multiple_susp_resp_codes_single_source.yml: Multiple Suspicious Resp Codes Caused by Single Client
+  web_path_traversal_exploitation_attempt.yml: Path Traversal Exploitation Attempts
+  web_source_code_enumeration.yml: Source Code Enumeration Detection by Keyword
+  web_sql_injection_in_access_logs.yml: SQL Injection Strings In URI
+  web_ssti_in_access_logs.yml: Server Side Template Injection Strings
+  web_susp_useragents.yml: Suspicious User-Agents Related To Recon Tools
+  web_webshell_regeorg.yml: Webshell ReGeorg Detection Via Web Logs
+  web_win_webshells_in_access_logs.yml: Windows Webshell Strings
+  web_xss_in_access_logs.yml: Cross Site Scripting Strings
+Partly converted: 0
+Skipped: 3
+  aws_cloudtrail_console_login_failed_authentication.yml: AWS ConsoleLogin Failed Authentication
+      no mapping for the log source (product: aws, service: cloudtrail)
+  web_apache_segfault.yml: Apache Segmentation Fault
+      no mapping for the log source (service: apache)
+  win_security_susp_failed_logons_single_source.yml: Failed Logins with Different Accounts from Single Source System
+      no mapping for the log source (product: windows, service: security)

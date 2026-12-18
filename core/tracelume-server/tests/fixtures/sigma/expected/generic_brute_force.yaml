@@ -1,0 +1,29 @@
+id: sigma.53c7cca0-2901-493a-95db-d00d6fcf0a37
+name: Brute Force
+description: |-
+  Detects many authentication failures from one source to one destination which is may indicate Brute Force activity
+
+  Known false positives: Inventarization; Vulnerability scanner; Legitimate application
+
+  Sigma rule by Aleksandr Akhremchik, oscd.community (Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License)
+enabled: false
+severity: medium
+category: credential-access
+mitre:
+- T1110
+match:
+  event.name: auth.login
+  event.outcome: failure
+group_by:
+- destination.ip|server.address|service.name
+threshold: 31
+window: 600s
+title: Brute Force ({destination.ip|server.address|service.name})
+origin:
+  type: sigma
+  id: 53c7cca0-2901-493a-95db-d00d6fcf0a37
+  version: 2022-11-04
+  status: deprecated
+  author: Aleksandr Akhremchik, oscd.community
+  license: Detection Rule License (DRL) 1.1 https://github.com/SigmaHQ/Detection-Rule-License
+  file: generic_brute_force.yml

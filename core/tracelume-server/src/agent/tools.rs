@@ -207,12 +207,70 @@ pub fn hunt_definitions() -> Vec<Value> {
     ]
 }
 
+const RULE_FORMAT: &str = "Rule format (YAML): \
+id (letters, digits, . _ -), name, description, severity (info|low|medium|high|critical), category, \
+mitre [T1110], source (logs, the default, or spans), \
+match {field: condition} (all must hold), match_any [{field: condition}, ...] (at least one set must hold), \
+where (nested groups: {all: [...]}, {any: [...]}, {not: {...}}, {match: {field: condition}}), \
+group_by [fields] (one finding per combination), distinct (count different values of this field instead of events), \
+threshold (default 1), window (such as 5m, default 5m), suppress (default 1h), \
+title with {field} placeholders from group_by and {count}. \
+type: sequence with then {field: condition} fires on a `then` event after at least threshold `match` events in the window. \
+A condition is a value, a list (any of), or operators: eq, ne, in, not_in, contains, startswith, endswith, cidr, \
+regex (Rust syntax, no look-around), exists, gt, gte, lt, lte, and nocase: true to ignore case. \
+Fields are attribute names, or body, service, severity, stream, status; a|b means the first one present; \
+url.path_and_query is the path with its query string.";
+
+/// Tools for writing detection rules.
+pub fn rule_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "log_fields",
+            "description": format!("List the attribute names on matching log records with how often they occur and example values. Use it before writing a rule or when you do not know the field names. {QUERY_HELP} {TIME_HELP}"),
+            "input_schema": { "type": "object", "properties": {
+                "query": { "type": "string", "description": "Search query to narrow the records. Empty for all." },
+                "start": { "type": "string", "description": "Start of the time range." },
+                "end": { "type": "string", "description": "End of the time range." },
+                "stream": { "type": "string", "description": "Stream name. Default: default." }
+            }, "required": ["query"] }
+        }),
+        json!({
+            "name": "test_rule",
+            "description": format!("Try a detection rule on stored data: replays a time range through the detection engine and returns the findings it would have opened, how many events matched, and findings per day. It changes nothing. Start defaults to 24h ago. {RULE_FORMAT}"),
+            "input_schema": { "type": "object", "properties": {
+                "yaml": { "type": "string", "description": "The rule, as YAML." },
+                "start": { "type": "string", "description": "Start of the time range, such as 24h or 7d." },
+                "end": { "type": "string", "description": "End of the time range." }
+            }, "required": ["yaml"] }
+        }),
+    ]
+}
+
+/// Ends a rule draft; its input is the result.
+pub fn propose_rule_definition() -> Value {
+    json!({
+        "name": "propose_rule",
+        "description": "Hand over the finished rule for the user to review. Call it once, after testing the rule.",
+        "strict": true,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "yaml": { "type": "string", "description": "The final rule, as YAML." },
+                "summary": { "type": "string", "description": "Two to four sentences: what the rule catches, what the tests showed, and what it does not cover." }
+            },
+            "required": ["yaml", "summary"]
+        }
+    })
+}
+
 pub struct Tools {
     pub ch: ClickHouse,
     /// Free-form SQL runs as the org's restricted ClickHouse user, which a row
     /// policy limits to the org's rows. None: SQL is unavailable.
     pub sql_ch: Option<ClickHouse>,
     pub findings: Arc<FindingStore>,
+    pub lab: Arc<crate::detect::lab::Lab>,
     pub org: String,
 }
 
@@ -371,6 +429,8 @@ impl Tools {
             "list_findings" => self.list_findings(input).await,
             "get_finding" => self.get_finding(input).await,
             "run_sql" => self.run_sql(input).await,
+            "log_fields" => self.log_fields(input).await,
+            "test_rule" => self.test_rule(input).await,
             _ => bail!("unknown tool {name}"),
         }
     }
@@ -552,6 +612,27 @@ impl Tools {
             .await?
             .ok_or_else(|| anyhow!("no finding with id {id}"))?;
         Ok(finish(finding_json(&f)))
+    }
+
+    async fn log_fields(&self, input: &Value) -> Result<String> {
+        let sc = self.scope(input, Target::Logs)?;
+        let sql = format!(
+            "SELECT kv.1 AS field, count() AS count, uniq(kv.2) AS distinct_values, groupUniqArray(5)(substring(kv.2, 1, 100)) AS examples \
+             FROM (SELECT arrayJoin(CAST(attributes, 'Array(Tuple(String, String))')) AS kv FROM logs WHERE {} LIMIT 500000) \
+             GROUP BY field ORDER BY count DESC LIMIT 80",
+            sc.where_sql
+        );
+        let r = self.ch.query(&sql, &sc.params, true, 80).await?;
+        Ok(finish(json!({ "range": [iso(sc.start), iso(sc.end)], "fields": r.rows })))
+    }
+
+    async fn test_rule(&self, input: &Value) -> Result<String> {
+        let spec = crate::detect::rules::parse_one(s(input, "yaml"))?;
+        let now = chrono::Utc::now().timestamp_millis();
+        let end = parse_time(input.get("end"), now, now)?;
+        let start = parse_time(input.get("start"), now, end - 24 * 3_600_000)?;
+        let r = self.lab.run_to_end(spec, start, end).await?;
+        Ok(finish(r.summary()))
     }
 
     async fn run_sql(&self, input: &Value) -> Result<String> {
